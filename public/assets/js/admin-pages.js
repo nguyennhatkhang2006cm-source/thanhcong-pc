@@ -331,17 +331,20 @@ window.AdminPages = (() => {
     root.innerHTML = layout('/admin/categories', 'Quản lý danh mục sản phẩm', `
       <div class="panel table-wrap">
         <table class="data-table">
-          <thead><tr><th>Thứ tự</th><th>Tên danh mục</th><th>Mã chuẩn</th><th>Số sản phẩm</th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr></thead>
+          <thead><tr><th>Thứ tự</th><th>Ảnh</th><th>Tên danh mục</th><th>Mã chuẩn</th><th>Số sản phẩm</th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr></thead>
           <tbody>
             ${list.map((c) => `
               <tr>
                 <td>${c.sort_order}</td>
+                <td>
+                  <img src="${esc(assetUrl(c.image_url || ''))}" alt="${esc(c.name)}" style="width:46px;height:46px;object-fit:cover;border-radius:8px;border:1px solid var(--border);background:var(--surface-alt)">
+                </td>
                 <td><strong>${esc(c.name)}</strong><div style="font-size:12px;color:var(--muted)">${esc(c.description || '')}</div></td>
                 <td class="mono">${esc(c.code)}</td>
                 <td>${c.product_count}</td>
                 <td><span class="badge ${Number(c.is_active) ? 'badge-success' : 'badge-neutral'}">${Number(c.is_active) ? 'Hiển thị' : 'Ẩn'}</span></td>
                 <td style="text-align:right;white-space:nowrap">
-                  <button type="button" class="btn btn-soft btn-sm" data-ecat="${c.category_id}">Sửa</button>
+                  <button type="button" class="btn btn-soft btn-sm" data-ecat="${c.category_id}">Sửa & Đổi ảnh</button>
                   <button type="button" class="btn btn-danger btn-sm" data-dcat="${c.category_id}">${icons.trash}</button>
                 </td>
               </tr>`).join('')}
@@ -351,9 +354,9 @@ window.AdminPages = (() => {
     `, `<button type="button" class="btn btn-primary" id="btn-add-cat">${icons.plus}Thêm danh mục</button>`);
     bindAdminShell(root);
 
-    const openCat = (c = { category_id: 0, name: '', code: '', description: '', sort_order: 11, is_active: 1 }) => {
+    const openCat = (c = { category_id: 0, name: '', code: '', description: '', image_url: '', sort_order: 11, is_active: 1 }) => {
       const m = openModal({
-        title: c.category_id ? 'Sửa danh mục' : 'Thêm danh mục mới',
+        title: c.category_id ? `Sửa danh mục: ${c.name}` : 'Thêm danh mục mới',
         bodyHtml: `
           <form id="cat-form">
             <div class="form-grid-2">
@@ -361,22 +364,72 @@ window.AdminPages = (() => {
               <div class="field"><label>Mã chuẩn *</label><input class="input mono" name="code" value="${esc(c.code)}" required></div>
             </div>
             <div class="field"><label>Mô tả</label><input class="input" name="description" value="${esc(c.description || '')}"></div>
+            <div class="form-grid-2" style="align-items:start">
+              <div class="field">
+                <label>Đường dẫn ảnh danh mục (URL hoặc assets/...)</label>
+                <input class="input" name="image_url" id="cat-img-url" value="${esc(c.image_url || '')}" placeholder="assets/images/products/cpu-intel.jpg">
+              </div>
+              <div class="field">
+                <label>Hoặc tải ảnh từ máy (lưu bền vững MySQL)</label>
+                <input class="input" type="file" id="cat-img-file" accept="image/jpeg,image/png,image/webp,image/gif">
+                <small style="color:var(--muted)">Chọn file ảnh để tự động upload & cập nhật ngay khi bấm Lưu.</small>
+              </div>
+            </div>
+            <div id="cat-img-preview-wrap" style="margin-bottom:14px;display:${c.image_url ? 'flex' : 'none'};align-items:center;gap:12px;padding:10px;border:1px solid var(--border);border-radius:10px;background:var(--surface-alt)">
+              <img id="cat-img-preview" src="${esc(assetUrl(c.image_url || ''))}" alt="Xem trước ảnh danh mục" style="width:64px;height:64px;object-fit:cover;border-radius:8px;border:1px solid var(--border)">
+              <span style="font-size:12.5px;color:var(--text-secondary)">Xem trước ảnh đại diện danh mục trên trang chủ</span>
+            </div>
             <div class="form-grid-2">
               <div class="field"><label>Thứ tự hiển thị</label><input type="number" class="input" name="sort_order" value="${c.sort_order}"></div>
               <div class="field"><label>Trạng thái</label><select class="select" name="is_active"><option value="1" ${Number(c.is_active) ? 'selected' : ''}>Hiển thị</option><option value="0" ${!Number(c.is_active) ? 'selected' : ''}>Ẩn</option></select></div>
             </div>
-            <div style="display:flex;justify-content:flex-end;gap:10px"><button type="submit" class="btn btn-primary">Lưu</button></div>
+            <div style="display:flex;justify-content:flex-end;gap:10px"><button type="submit" class="btn btn-primary">Lưu danh mục</button></div>
           </form>`,
       });
+      const urlInp = m.el.querySelector('#cat-img-url');
+      const fileInp = m.el.querySelector('#cat-img-file');
+      const prevWrap = m.el.querySelector('#cat-img-preview-wrap');
+      const prevImg = m.el.querySelector('#cat-img-preview');
+      if (urlInp) {
+        urlInp.oninput = () => {
+          const val = urlInp.value.trim();
+          if (val) { prevImg.src = assetUrl(val); prevWrap.style.display = 'flex'; }
+          else if (!fileInp.files.length) { prevWrap.style.display = 'none'; }
+        };
+      }
+      if (fileInp) {
+        fileInp.onchange = () => {
+          if (fileInp.files && fileInp.files[0]) {
+            prevImg.src = URL.createObjectURL(fileInp.files[0]);
+            prevWrap.style.display = 'flex';
+          }
+        };
+      }
       m.el.querySelector('#cat-form').onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
-        const body = { name: fd.get('name'), code: fd.get('code'), description: fd.get('description'), sort_order: Number(fd.get('sort_order')), is_active: Number(fd.get('is_active')) };
+        const body = {
+          name: fd.get('name'),
+          code: fd.get('code'),
+          description: fd.get('description'),
+          image_url: fd.get('image_url'),
+          sort_order: Number(fd.get('sort_order')),
+          is_active: Number(fd.get('is_active')),
+        };
         try {
-          if (c.category_id) await window.Api.put(`api/admin/categories/${c.category_id}`, body);
-          else await window.Api.post('api/admin/categories', body);
+          const saveRes = c.category_id
+            ? await window.Api.put(`api/admin/categories/${c.category_id}`, body)
+            : await window.Api.post('api/admin/categories', body);
+          const savedId = c.category_id || saveRes.data?.category_id;
+          if (savedId && fileInp && fileInp.files && fileInp.files[0]) {
+            const upFd = new FormData();
+            upFd.append('image', fileInp.files[0]);
+            await window.Api.upload(`api/admin/categories/${savedId}/image`, upFd);
+          }
+          const catSync = await window.Api.get('api/categories').catch(() => null);
+          if (catSync && catSync.data) window.AppState.categories = catSync.data;
           closeModal();
-          toast('Đã lưu danh mục.', 'success');
+          toast('Đã lưu danh mục & cập nhật ảnh thành công.', 'success');
           categories(root);
         } catch (err) { toast(err.message, 'error'); }
       };

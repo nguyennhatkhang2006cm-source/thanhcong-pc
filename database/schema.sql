@@ -70,6 +70,8 @@ CREATE TABLE categories (
     description VARCHAR(255) NULL,
     icon_key VARCHAR(50) NULL,
     image_url VARCHAR(500) NULL,
+    image_data LONGBLOB NULL,
+    mime_type VARCHAR(80) NULL,
     sort_order INT NOT NULL DEFAULT 0,
     is_active TINYINT(1) NOT NULL DEFAULT 1,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

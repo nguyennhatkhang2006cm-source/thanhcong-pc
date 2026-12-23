@@ -44,7 +44,7 @@ class ProductController
     {
         $pdo = Database::getConnection();
         $stmt = $pdo->query(
-            "SELECT c.*,
+            "SELECT c.category_id, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url, c.sort_order, c.is_active, c.created_at,
                     (SELECT COUNT(*) FROM products p WHERE p.category_id = c.category_id AND p.status = 'active') AS product_count
              FROM categories c
              WHERE c.is_active = 1
@@ -57,7 +57,8 @@ class ProductController
     {
         $pdo = Database::getConnection();
         $cats = $pdo->query(
-            "SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.category_id AND p.status = 'active') AS product_count
+            "SELECT c.category_id, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url, c.sort_order, c.is_active, c.created_at,
+                    (SELECT COUNT(*) FROM products p WHERE p.category_id = c.category_id AND p.status = 'active') AS product_count
              FROM categories c WHERE c.is_active = 1 ORDER BY c.sort_order ASC"
         )->fetchAll(PDO::FETCH_ASSOC);
 

@@ -62,6 +62,7 @@ if (str_starts_with($path, '/api/') || str_starts_with($path, '/media/')) {
     // Media (ảnh lưu bền vững trong MySQL BLOB)
     $router->add('GET', '/media/image/{id}', [MediaController::class, 'serveImage']);
     $router->add('GET', '/media/banner/{id}', [MediaController::class, 'serveBanner']);
+    $router->add('GET', '/media/category/{id}', [MediaController::class, 'serveCategory']);
 
     // Auth
     $router->add('GET',  '/api/auth/me',              [AuthController::class, 'me']);
@@ -119,6 +120,7 @@ if (str_starts_with($path, '/api/') || str_starts_with($path, '/media/')) {
     $router->add('GET',    '/api/admin/categories',                    [AdminController::class, 'listCategories']);
     $router->add('POST',   '/api/admin/categories',                    [AdminController::class, 'saveCategory']);
     $router->add('PUT',    '/api/admin/categories/{id}',               [AdminController::class, 'saveCategory']);
+    $router->add('POST',   '/api/admin/categories/{id}/image',         [AdminController::class, 'uploadCategoryImage']);
     $router->add('DELETE', '/api/admin/categories/{id}',               [AdminController::class, 'deleteCategory']);
     $router->add('GET',    '/api/admin/orders',                        [AdminController::class, 'listOrders']);
     $router->add('GET',    '/api/admin/orders/{id}',                   [AdminController::class, 'getOrder']);

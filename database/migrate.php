@@ -112,6 +112,19 @@ if (!$hasRoles || $force) {
         }
     }
 
+    $catColsStmt = $pdo->query(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'categories'"
+    );
+    $existingCatCols = array_flip(array_map('strtolower', $catColsStmt->fetchAll(PDO::FETCH_COLUMN)));
+    if (!isset($existingCatCols['image_data'])) {
+        echo "[migrate] Thêm cột image_data vào bảng categories...\n";
+        $pdo->exec("ALTER TABLE categories ADD COLUMN image_data LONGBLOB NULL AFTER image_url");
+    }
+    if (!isset($existingCatCols['mime_type'])) {
+        echo "[migrate] Thêm cột mime_type vào bảng categories...\n";
+        $pdo->exec("ALTER TABLE categories ADD COLUMN mime_type VARCHAR(80) NULL AFTER image_data");
+    }
+
     // -----------------------------------------------------------------
     // 2. Migration dọn dẹp dữ liệu 1 lần (chỉ chạy đúng 1 lần trên DB hiện có)
     // -----------------------------------------------------------------

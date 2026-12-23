@@ -326,7 +326,10 @@ class AdminController
         Auth::requireAdmin();
         $pdo = Database::getConnection();
         $rows = $pdo->query(
-            "SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.category_id) AS product_count
+            "SELECT c.category_id, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url,
+                    (c.image_data IS NOT NULL) AS has_uploaded_image,
+                    c.sort_order, c.is_active, c.created_at,
+                    (SELECT COUNT(*) FROM products p WHERE p.category_id = c.category_id) AS product_count
              FROM categories c ORDER BY c.sort_order ASC, c.category_id ASC"
         )->fetchAll(PDO::FETCH_ASSOC);
         Response::ok($rows);
@@ -341,6 +344,8 @@ class AdminController
         $name = trim((string)($b['name'] ?? ''));
         $code = Security::normalizeSpec((string)($b['code'] ?? ''));
         $desc = trim((string)($b['description'] ?? ''));
+        $hasImageUrl = array_key_exists('image_url', $b);
+        $imageUrl = $hasImageUrl ? trim((string)($b['image_url'] ?? '')) : null;
         $sortOrder = (int)($b['sort_order'] ?? 10);
         $isActive = !isset($b['is_active']) || !empty($b['is_active']) ? 1 : 0;
 
@@ -351,16 +356,37 @@ class AdminController
         $pdo = Database::getConnection();
         try {
             if ($id > 0) {
-                $pdo->prepare("UPDATE categories SET name = ?, slug = ?, code = ?, description = ?, sort_order = ?, is_active = ? WHERE category_id = ?")
-                    ->execute([$name, $slug, $code, $desc, $sortOrder, $isActive, $id]);
+                if ($hasImageUrl) {
+                    $pdo->prepare("UPDATE categories SET name = ?, slug = ?, code = ?, description = ?, image_url = ?, sort_order = ?, is_active = ? WHERE category_id = ?")
+                        ->execute([$name, $slug, $code, $desc, $imageUrl !== '' ? $imageUrl : null, $sortOrder, $isActive, $id]);
+                } else {
+                    $pdo->prepare("UPDATE categories SET name = ?, slug = ?, code = ?, description = ?, sort_order = ?, is_active = ? WHERE category_id = ?")
+                        ->execute([$name, $slug, $code, $desc, $sortOrder, $isActive, $id]);
+                }
             } else {
-                $pdo->prepare("INSERT INTO categories (name, slug, code, description, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?)")
-                    ->execute([$name, $slug, $code, $desc, $sortOrder, $isActive]);
+                $pdo->prepare("INSERT INTO categories (name, slug, code, description, image_url, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)")
+                    ->execute([$name, $slug, $code, $desc, ($imageUrl !== null && $imageUrl !== '') ? $imageUrl : null, $sortOrder, $isActive]);
                 $id = (int)$pdo->lastInsertId();
             }
             Response::ok(['category_id' => $id], 'Lưu danh mục thành công.');
         } catch (\Throwable $e) {
             Response::error('Mã hoặc tên danh mục đã tồn tại.', 409);
+        }
+    }
+
+    public static function uploadCategoryImage(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $categoryId = (int)($params['id'] ?? 0);
+        if ($categoryId <= 0 || empty($_FILES['image'])) {
+            Response::error('Vui lòng chọn file ảnh danh mục hợp lệ.', 422);
+        }
+        try {
+            $saved = UploadService::saveUploadedCategoryImage($categoryId, $_FILES['image']);
+            Response::ok($saved, 'Tải ảnh danh mục lên thành công (lưu bền vững trong CSDL).', 201);
+        } catch (\Throwable $e) {
+            Response::error($e->getMessage(), 400);
         }
     }
 

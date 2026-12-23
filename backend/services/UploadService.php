@@ -120,4 +120,53 @@ class UploadService
             'mime_type' => $mime,
         ];
     }
+
+    /**
+     * Lưu ảnh danh mục upload trực tiếp vào cột image_data (LONGBLOB) của bảng categories.
+     */
+    public static function saveUploadedCategoryImage(int $categoryId, array $file): array
+    {
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            throw new RuntimeException('Tải ảnh danh mục thất bại. Vui lòng thử lại.');
+        }
+        $maxBytes = (int)($GLOBALS['APP_CONFIG']['max_upload_bytes'] ?? (5 * 1024 * 1024));
+        if ((int)$file['size'] <= 0 || (int)$file['size'] > $maxBytes) {
+            throw new RuntimeException('Kích thước ảnh danh mục không hợp lệ (tối đa 5MB).');
+        }
+
+        $tmp = (string)$file['tmp_name'];
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $mime = (string)$finfo->file($tmp);
+        if (!isset(self::ALLOWED_MIMES[$mime])) {
+            throw new RuntimeException('Chỉ hỗ trợ ảnh định dạng JPG, PNG, WebP hoặc GIF.');
+        }
+
+        $binary = file_get_contents($tmp);
+        if ($binary === false || $binary === '') {
+            throw new RuntimeException('Không thể đọc dữ liệu file ảnh.');
+        }
+
+        $pdo = Database::getConnection();
+        $chk = $pdo->prepare("SELECT category_id FROM categories WHERE category_id = ? LIMIT 1");
+        $chk->execute([$categoryId]);
+        if (!$chk->fetchColumn()) {
+            throw new RuntimeException('Không tìm thấy danh mục cần cập nhật ảnh.');
+        }
+
+        $url = "media/category/{$categoryId}?v=" . time();
+        $upd = $pdo->prepare(
+            "UPDATE categories SET image_data = ?, mime_type = ?, image_url = ? WHERE category_id = ?"
+        );
+        $upd->bindValue(1, $binary, \PDO::PARAM_LOB);
+        $upd->bindValue(2, $mime);
+        $upd->bindValue(3, $url);
+        $upd->bindValue(4, $categoryId, \PDO::PARAM_INT);
+        $upd->execute();
+
+        return [
+            'category_id' => $categoryId,
+            'image_url'   => $url,
+            'mime_type'   => $mime,
+        ];
+    }
 }
