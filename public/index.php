@@ -18,17 +18,17 @@ use App\Core\Security;
 // Xử lý đường dẫn request tương thích cả domain gốc (cloud) lẫn thư mục con (XAMPP)
 $requestUri = (string)($_SERVER['REQUEST_URI'] ?? '/');
 $rawPath = (string)(parse_url($requestUri, PHP_URL_PATH) ?: '/');
+// Nếu chạy PHP built-in server trực tiếp trên public/, phục vụ file tĩnh có thật trước tiên
+if (PHP_SAPI === 'cli-server' && $rawPath !== '/') {
+    $staticFile = realpath(__DIR__ . $rawPath);
+    if ($staticFile !== false && str_starts_with($staticFile, realpath(__DIR__) . DIRECTORY_SEPARATOR) && is_file($staticFile)) {
+        return false;
+    }
+}
 $basePath = Security::basePath();
 $path = $rawPath;
 if ($basePath !== '' && str_starts_with($path, $basePath)) {
     $path = substr($path, strlen($basePath)) ?: '/';
-}
-// Nếu chạy PHP built-in server trực tiếp trên public/, phục vụ file tĩnh có thật
-if (PHP_SAPI === 'cli-server' && $path !== '/') {
-    $file = __DIR__ . $path;
-    if (is_file($file)) {
-        return false;
-    }
 }
 
 $method = strtoupper((string)($_SERVER['REQUEST_METHOD'] ?? 'GET'));

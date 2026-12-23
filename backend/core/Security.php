@@ -34,6 +34,9 @@ class Security
 
     public static function basePath(): string
     {
+        if (PHP_SAPI === 'cli-server') {
+            return '';
+        }
         $scriptName = str_replace('\\', '/', (string)($_SERVER['SCRIPT_NAME'] ?? ''));
         $dir = rtrim(dirname($scriptName), '/');
         // Nếu Apache rewrite vào /public/index.php từ gốc dự án XAMPP, bỏ hậu tố /public
