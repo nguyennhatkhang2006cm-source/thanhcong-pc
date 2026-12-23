@@ -209,7 +209,8 @@ class AdminController
         $desc = trim((string)($b['description'] ?? ''));
         $isFeatured = !empty($b['is_featured']) ? 1 : 0;
         $isNew = !empty($b['is_new']) ? 1 : 0;
-        $status = in_array(($b['status'] ?? 'active'), ['active', 'inactive'], true) ? (string)$b['status'] : 'active';
+        $rawStatus = (string)($b['status'] ?? 'active');
+        $status = in_array($rawStatus, ['active', 'inactive'], true) ? $rawStatus : 'active';
         $imageUrl = trim((string)($b['image_url'] ?? ''));
 
         if ($catId <= 0 || $sku === '' || $name === '' || $brand === '' || $price <= 0) {
@@ -248,7 +249,38 @@ class AdminController
                 $productId = (int)$pdo->lastInsertId();
             }
 
-            if ($imageUrl !== '') {
+            if (isset($b['images']) && is_array($b['images'])) {
+                $cleanUrls = [];
+                foreach ($b['images'] as $im) {
+                    $u = is_string($im) ? trim($im) : trim((string)($im['image_url'] ?? ''));
+                    if ($u !== '') {
+                        $cleanUrls[] = $u;
+                    }
+                }
+                if ($id === 0) {
+                    foreach ($cleanUrls as $idx => $u) {
+                        $pdo->prepare("INSERT INTO product_images (product_id, image_url, alt_text, is_primary, sort_order) VALUES (?, ?, ?, ?, ?)")
+                            ->execute([$productId, $u, $name, $idx === 0 ? 1 : 0, $idx]);
+                    }
+                } else {
+                    // Khi sửa: chỉ thêm các URL mới chưa có trên sản phẩm (giữ nguyên ảnh đã upload/đang có)
+                    $existingStmt = $pdo->prepare("SELECT image_url FROM product_images WHERE product_id = ?");
+                    $existingStmt->execute([$productId]);
+                    $existingSet = array_flip($existingStmt->fetchAll(PDO::FETCH_COLUMN));
+                    $hasPrimary = (bool)$pdo->query("SELECT 1 FROM product_images WHERE product_id = {$productId} AND is_primary = 1 LIMIT 1")->fetchColumn();
+                    $maxSort = (int)$pdo->query("SELECT COALESCE(MAX(sort_order), -1) FROM product_images WHERE product_id = {$productId}")->fetchColumn();
+                    foreach ($cleanUrls as $u) {
+                        if (isset($existingSet[$u])) {
+                            continue;
+                        }
+                        $maxSort++;
+                        $isPri = !$hasPrimary ? 1 : 0;
+                        $hasPrimary = true;
+                        $pdo->prepare("INSERT INTO product_images (product_id, image_url, alt_text, is_primary, sort_order) VALUES (?, ?, ?, ?, ?)")
+                            ->execute([$productId, $u, $name, $isPri, $maxSort]);
+                    }
+                }
+            } elseif ($imageUrl !== '') {
                 $hasImg = $pdo->prepare("SELECT image_id FROM product_images WHERE product_id = ? AND is_primary = 1 LIMIT 1");
                 $hasImg->execute([$productId]);
                 $exImgId = $hasImg->fetchColumn();
@@ -284,12 +316,32 @@ class AdminController
             Response::error('Vui lòng chọn file ảnh hợp lệ.', 422);
         }
         try {
-            $isPrimary = !isset($_POST['is_primary']) || $_POST['is_primary'] !== '0';
-            $saved = UploadService::saveUploadedProductImage($productId, $_FILES['image'], $isPrimary, trim((string)($_POST['alt_text'] ?? '')));
+            $pdo = Database::getConnection();
+            $hasAny = (bool)$pdo->query("SELECT 1 FROM product_images WHERE product_id = {$productId} AND is_primary = 1 LIMIT 1")->fetchColumn();
+            $isPrimary = !$hasAny || (($_POST['is_primary'] ?? '') === '1');
+            $sortOrder = isset($_POST['sort_order']) ? (int)$_POST['sort_order'] : null;
+            $saved = UploadService::saveUploadedProductImage($productId, $_FILES['image'], $isPrimary, trim((string)($_POST['alt_text'] ?? '')), $sortOrder);
             Response::ok($saved, 'Tải ảnh sản phẩm lên thành công (lưu bền vững trong CSDL).', 201);
         } catch (\Throwable $e) {
             Response::error($e->getMessage(), 400);
         }
+    }
+
+    public static function setPrimaryImage(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $imageId = (int)($params['imageId'] ?? 0);
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare("SELECT product_id FROM product_images WHERE image_id = ? LIMIT 1");
+        $stmt->execute([$imageId]);
+        $pid = (int)$stmt->fetchColumn();
+        if ($pid <= 0) {
+            Response::error('Không tìm thấy ảnh sản phẩm.', 404);
+        }
+        $pdo->prepare("UPDATE product_images SET is_primary = 0 WHERE product_id = ?")->execute([$pid]);
+        $pdo->prepare("UPDATE product_images SET is_primary = 1, sort_order = 0 WHERE image_id = ?")->execute([$imageId]);
+        Response::ok(['image_id' => $imageId], 'Đã đặt làm ảnh chính.');
     }
 
     public static function deleteImage(array $params): void
@@ -297,7 +349,18 @@ class AdminController
         Security::requireCsrf();
         Auth::requireAdmin();
         $imageId = (int)($params['imageId'] ?? 0);
-        Database::getConnection()->prepare("DELETE FROM product_images WHERE image_id = ?")->execute([$imageId]);
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare("SELECT product_id, is_primary FROM product_images WHERE image_id = ? LIMIT 1");
+        $stmt->execute([$imageId]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        $pdo->prepare("DELETE FROM product_images WHERE image_id = ?")->execute([$imageId]);
+        if ($row && (int)$row['is_primary'] === 1) {
+            $pid = (int)$row['product_id'];
+            $nextId = (int)$pdo->query("SELECT image_id FROM product_images WHERE product_id = {$pid} ORDER BY sort_order ASC, image_id ASC LIMIT 1")->fetchColumn();
+            if ($nextId > 0) {
+                $pdo->prepare("UPDATE product_images SET is_primary = 1 WHERE image_id = ?")->execute([$nextId]);
+            }
+        }
         Response::ok(null, 'Đã xóa ảnh sản phẩm.');
     }
 

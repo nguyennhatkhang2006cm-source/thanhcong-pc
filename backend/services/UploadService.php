@@ -19,7 +19,7 @@ class UploadService
      * Lưu ảnh upload bền vững trực tiếp vào cột image_data (LONGBLOB) của bảng product_images
      * giúp ảnh KHÔNG BAO GIỜ bị mất khi container Render/Railway khởi động lại hoặc redeploy!
      */
-    public static function saveUploadedProductImage(int $productId, array $file, bool $isPrimary = true, string $altText = ''): array
+    public static function saveUploadedProductImage(int $productId, array $file, bool $isPrimary = true, string $altText = '', ?int $sortOrder = null): array
     {
         if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
             throw new RuntimeException('Tải ảnh lên thất bại. Vui lòng thử lại.');
@@ -44,18 +44,25 @@ class UploadService
         $pdo = Database::getConnection();
         if ($isPrimary) {
             $pdo->prepare("UPDATE product_images SET is_primary = 0 WHERE product_id = ?")->execute([$productId]);
+            $order = 0;
+        } elseif ($sortOrder !== null) {
+            $order = $sortOrder;
+        } else {
+            $maxOrder = (int)$pdo->query("SELECT COALESCE(MAX(sort_order), 0) FROM product_images WHERE product_id = " . (int)$productId)->fetchColumn();
+            $order = $maxOrder + 1;
         }
 
         // Chèn bản ghi trước để lấy image_id, sau đó gắn URL động media/image/{image_id}
         $ins = $pdo->prepare(
             "INSERT INTO product_images (product_id, image_url, image_data, mime_type, alt_text, is_primary, sort_order)
-             VALUES (?, '', ?, ?, ?, ?, 0)"
+             VALUES (?, '', ?, ?, ?, ?, ?)"
         );
         $ins->bindValue(1, $productId, \PDO::PARAM_INT);
         $ins->bindValue(2, $binary, \PDO::PARAM_LOB);
         $ins->bindValue(3, $mime);
         $ins->bindValue(4, $altText);
         $ins->bindValue(5, $isPrimary ? 1 : 0, \PDO::PARAM_INT);
+        $ins->bindValue(6, $order, \PDO::PARAM_INT);
         $ins->execute();
 
         $imageId = (int)$pdo->lastInsertId();

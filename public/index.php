@@ -116,6 +116,7 @@ if (str_starts_with($path, '/api/') || str_starts_with($path, '/media/')) {
     $router->add('PUT',    '/api/admin/products/{id}',                 [AdminController::class, 'saveProduct']);
     $router->add('DELETE', '/api/admin/products/{id}',                 [AdminController::class, 'deleteProduct']);
     $router->add('POST',   '/api/admin/products/{id}/images',          [AdminController::class, 'uploadImage']);
+    $router->add('PUT',    '/api/admin/images/{imageId}/primary',      [AdminController::class, 'setPrimaryImage']);
     $router->add('DELETE', '/api/admin/images/{imageId}',              [AdminController::class, 'deleteImage']);
     $router->add('GET',    '/api/admin/categories',                    [AdminController::class, 'listCategories']);
     $router->add('POST',   '/api/admin/categories',                    [AdminController::class, 'saveCategory']);

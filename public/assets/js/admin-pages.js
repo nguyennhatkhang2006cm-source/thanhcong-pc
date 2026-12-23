@@ -185,18 +185,27 @@ window.AdminPages = (() => {
     bindAdminShell(root);
 
     const openEditor = async (productId = 0) => {
-      let p = { category_id: cats[0]?.category_id || 1, sku: '', name: '', brand: '', origin: 'Chính hãng', warranty_months: 36, price: 0, sale_price: '', stock: 10, short_description: '', description: '', is_featured: 0, is_new: 1, status: 'active', image_url: 'assets/images/products/mb-atx.jpg', specs: [{ spec_key: 'SOCKET', spec_value: 'LGA1700' }], images: [] };
+      let p = { category_id: cats[0]?.category_id || 1, sku: '', name: '', brand: '', origin: 'Chính hãng', warranty_months: 36, price: 0, sale_price: '', stock: 10, short_description: '', description: '', is_featured: 0, is_new: 1, status: 'active', specs: [{ spec_key: 'SOCKET', spec_value: 'LGA1851' }], images: [] };
       if (productId > 0) {
         const dRes = await window.Api.get(`api/admin/products/${productId}`);
         p = dRes.data;
-        p.image_url = p.images?.[0]?.image_url || '';
       }
 
       const drawSpecRows = (arr) => arr.map((sp, i) => `
         <div class="specs-editor-row" data-srow="${i}">
           <input class="input mono sp-key" placeholder="SPEC_KEY (VD: SOCKET)" value="${esc(sp.spec_key)}">
-          <input class="input mono sp-val" placeholder="VALUE (VD: LGA1700)" value="${esc(sp.spec_value)}">
+          <input class="input mono sp-val" placeholder="VALUE (VD: LGA1851)" value="${esc(sp.spec_value)}">
           <button type="button" class="btn btn-danger btn-sm rm-spec">Xóa</button>
+        </div>`).join('');
+
+      const initialUrlRows = productId > 0
+        ? ['']
+        : ['', ''];
+
+      const drawUrlRows = (urls) => urls.map((u, idx) => `
+        <div class="img-url-row" style="display:flex;gap:8px;margin-bottom:8px;align-items:center">
+          <input class="input prod-img-url-inp" placeholder="URL ảnh ${idx === 0 && productId === 0 ? '(chính)' : 'bổ sung'} (VD: assets/images/products/... hoặc https://...)" value="${esc(u)}">
+          <button type="button" class="btn btn-danger btn-sm rm-img-url">Xóa</button>
         </div>`).join('');
 
       const modal = openModal({
@@ -220,15 +229,36 @@ window.AdminPages = (() => {
               <div class="field"><label>Bảo hành (tháng)</label><input type="number" class="input" name="warranty_months" value="${esc(p.warranty_months || 36)}"></div>
               <div class="field"><label>Trạng thái</label><select class="select" name="status"><option value="active" ${p.status === 'active' ? 'selected' : ''}>Đang bán</option><option value="inactive" ${p.status === 'inactive' ? 'selected' : ''}>Ngừng bán</option></select></div>
             </div>
-            <div class="field"><label>Đường dẫn ảnh chính (URL hoặc assets/...)</label><input class="input" name="image_url" value="${esc(p.image_url)}"></div>
-            ${productId > 0 ? `
-              <div class="field" style="background:var(--surface-alt);padding:12px;border-radius:10px;border:1px solid var(--border)">
-                <label>Hoặc tải ảnh từ thiết bị (lưu bền vững trong CSDL cloud — không mất khi redeploy)</label>
-                <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-                  <input type="file" id="prod-upload-file" accept="image/jpeg,image/png,image/webp,image/gif">
-                  <button type="button" class="btn btn-soft btn-sm" id="btn-upload-img">Tải ảnh lên ngay</button>
+
+            <div class="panel" style="padding:14px;background:var(--surface-alt);margin:0 0 14px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+                <div>
+                  <strong>Thư viện hình ảnh sản phẩm (hỗ trợ 2–3+ ảnh)</strong>
+                  <div style="font-size:12px;color:var(--muted)">Ảnh tải từ máy được lưu bền vững trong MySQL/TiDB Cloud (không mất khi redeploy).</div>
                 </div>
-              </div>` : ''}
+                <button type="button" class="btn btn-soft btn-sm" id="btn-add-img-url">${icons.plus}Thêm ô URL ảnh</button>
+              </div>
+
+              <div id="prod-gallery-wrap" style="margin-bottom:12px"></div>
+
+              <div style="margin-bottom:10px">
+                <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:6px">Thêm ảnh bằng đường dẫn (URL hoặc assets/...):</label>
+                <div id="img-url-list">${drawUrlRows(initialUrlRows)}</div>
+              </div>
+
+              <div style="padding-top:10px;border-top:1px dashed var(--border-strong)">
+                <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:6px">Hoặc chọn nhiều file ảnh từ thiết bị (có thể chọn 2–3 ảnh cùng lúc):</label>
+                <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                  <input type="file" id="prod-upload-files" multiple accept="image/jpeg,image/png,image/webp,image/gif">
+                  <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;margin:0">
+                    <input type="checkbox" id="prod-upload-primary" ${productId === 0 ? 'checked' : ''}> Đặt ảnh tải lên đầu tiên làm ảnh chính
+                  </label>
+                  ${productId > 0 ? `<button type="button" class="btn btn-soft btn-sm" id="btn-upload-imgs">Tải các ảnh đã chọn lên ngay</button>` : ''}
+                </div>
+                <div id="prod-pending-previews" class="prod-admin-gallery" style="margin-top:8px"></div>
+              </div>
+            </div>
+
             <div class="field"><label>Mô tả ngắn</label><input class="input" name="short_description" value="${esc(p.short_description || '')}"></div>
             <div class="field"><label>Mô tả chi tiết</label><textarea class="textarea" name="description">${esc(p.description || '')}</textarea></div>
             <div style="display:flex;gap:20px;margin-bottom:14px">
@@ -241,7 +271,7 @@ window.AdminPages = (() => {
                 <button type="button" class="btn btn-soft btn-sm" id="btn-add-spec">${icons.plus}Thêm dòng</button>
               </div>
               <div id="specs-editor-list">${drawSpecRows(p.specs && p.specs.length ? p.specs : [{ spec_key: '', spec_value: '' }])}</div>
-              <small style="color:var(--muted)">Khóa phổ biến: SOCKET (LGA1700/AM4/AM5), RAM_TYPE (DDR4/DDR5), STORAGE_INTERFACE (NVME_M2/SATA), FORM_FACTOR_TIER (1/2/3), MAX_FORM_FACTOR_TIER (1/2/3), MIN_PSU, WATTAGE, SUPPORTED_SOCKET.</small>
+              <small style="color:var(--muted)">Khóa phổ biến: SOCKET (LGA1851/LGA1700/AM5), CHIPSET, RAM_TYPE (DDR5), STORAGE_INTERFACE (NVME_M2/SATA), FORM_FACTOR_TIER (1/2/3), MIN_PSU, WATTAGE, TDP, IGPU.</small>
             </div>
             <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px">
               <button type="button" class="btn btn-outline" id="btn-cancel-prod">Hủy</button>
@@ -249,6 +279,115 @@ window.AdminPages = (() => {
             </div>
           </form>`,
       });
+
+      const galleryWrap = modal.el.querySelector('#prod-gallery-wrap');
+      const renderGallery = () => {
+        const imgs = p.images || [];
+        if (!imgs.length) {
+          galleryWrap.innerHTML = productId > 0
+            ? `<div style="font-size:12.5px;color:var(--muted)">Sản phẩm hiện chưa có ảnh nào. Hãy tải 2–3 ảnh từ thiết bị hoặc nhập URL bên dưới.</div>`
+            : '';
+          return;
+        }
+        galleryWrap.innerHTML = `
+          <div style="font-size:12.5px;font-weight:600;margin-bottom:6px">Ảnh hiện có (${imgs.length} ảnh):</div>
+          <div class="prod-admin-gallery">
+            ${imgs.map((im, idx) => `
+              <div class="prod-admin-thumb-card">
+                <img src="${esc(assetUrl(im.image_url))}" alt="Ảnh ${idx + 1}">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-top:6px">
+                  <span class="badge ${Number(im.is_primary) ? 'badge-primary' : 'badge-neutral'}" style="font-size:10.5px;padding:2px 6px">${Number(im.is_primary) ? 'Ảnh chính' : `Ảnh #${idx + 1}`}</span>
+                  <button type="button" class="btn btn-danger btn-sm" style="padding:2px 6px;font-size:11px" data-del-img="${im.image_id}">Xóa</button>
+                </div>
+                ${!Number(im.is_primary) ? `<button type="button" class="btn btn-soft btn-sm" style="width:100%;margin-top:5px;padding:3px 6px;font-size:11px" data-pri-img="${im.image_id}">Đặt ảnh chính</button>` : ''}
+              </div>`).join('')}
+          </div>`;
+
+        galleryWrap.querySelectorAll('[data-del-img]').forEach((btn) => {
+          btn.onclick = async () => {
+            if (!confirm('Xóa ảnh này khỏi sản phẩm?')) return;
+            try {
+              await window.Api.del(`api/admin/images/${btn.dataset.delImg}`);
+              const ref = await window.Api.get(`api/admin/products/${productId}`);
+              p.images = ref.data.images || [];
+              renderGallery();
+              toast('Đã xóa ảnh.', 'success');
+            } catch (err) { toast(err.message, 'error'); }
+          };
+        });
+        galleryWrap.querySelectorAll('[data-pri-img]').forEach((btn) => {
+          btn.onclick = async () => {
+            try {
+              await window.Api.put(`api/admin/images/${btn.dataset.priImg}/primary`, {});
+              const ref = await window.Api.get(`api/admin/products/${productId}`);
+              p.images = ref.data.images || [];
+              renderGallery();
+              toast('Đã đặt làm ảnh chính.', 'success');
+            } catch (err) { toast(err.message, 'error'); }
+          };
+        });
+      };
+      renderGallery();
+
+      const urlListEl = modal.el.querySelector('#img-url-list');
+      const bindUrlRm = () => urlListEl.querySelectorAll('.rm-img-url').forEach((b) => {
+        b.onclick = () => {
+          if (urlListEl.querySelectorAll('.img-url-row').length > 1) {
+            b.closest('.img-url-row').remove();
+          } else {
+            b.closest('.img-url-row').querySelector('input').value = '';
+          }
+        };
+      });
+      bindUrlRm();
+      modal.el.querySelector('#btn-add-img-url').onclick = () => {
+        urlListEl.insertAdjacentHTML('beforeend', drawUrlRows(['']));
+        bindUrlRm();
+      };
+
+      const filesInput = modal.el.querySelector('#prod-upload-files');
+      const pendingPreviewEl = modal.el.querySelector('#prod-pending-previews');
+      if (filesInput && pendingPreviewEl) {
+        filesInput.onchange = () => {
+          const files = Array.from(filesInput.files || []);
+          pendingPreviewEl.innerHTML = files.map((f, i) => `
+            <div class="prod-admin-thumb-card">
+              <img src="${URL.createObjectURL(f)}" alt="Preview ${i + 1}">
+              <div style="font-size:11px;color:var(--muted);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(f.name)}</div>
+            </div>`).join('');
+        };
+      }
+
+      const uploadSelectedFiles = async (targetPid) => {
+        const files = Array.from(filesInput?.files || []);
+        if (!files.length) return 0;
+        const firstAsPrimary = !!modal.el.querySelector('#prod-upload-primary')?.checked;
+        for (let i = 0; i < files.length; i++) {
+          const fd = new FormData();
+          fd.append('image', files[i]);
+          fd.append('is_primary', (firstAsPrimary && i === 0) ? '1' : '0');
+          await window.Api.upload(`api/admin/products/${targetPid}/images`, fd);
+        }
+        filesInput.value = '';
+        if (pendingPreviewEl) pendingPreviewEl.innerHTML = '';
+        return files.length;
+      };
+
+      const upBtn = modal.el.querySelector('#btn-upload-imgs');
+      if (upBtn) {
+        upBtn.onclick = async () => {
+          if (!filesInput.files.length) { toast('Vui lòng chọn ít nhất 1 file ảnh.', 'error'); return; }
+          upBtn.disabled = true;
+          try {
+            const cnt = await uploadSelectedFiles(productId);
+            const ref = await window.Api.get(`api/admin/products/${productId}`);
+            p.images = ref.data.images || [];
+            renderGallery();
+            toast(`Đã tải lên ${cnt} ảnh bền vững vào CSDL!`, 'success');
+          } catch (err) { toast(err.message, 'error'); }
+          finally { upBtn.disabled = false; }
+        };
+      }
 
       const specList = modal.el.querySelector('#specs-editor-list');
       const bindRm = () => specList.querySelectorAll('.rm-spec').forEach((b) => { b.onclick = () => b.closest('.specs-editor-row').remove(); });
@@ -259,22 +398,6 @@ window.AdminPages = (() => {
       };
       modal.el.querySelector('#btn-cancel-prod').onclick = modal.close;
 
-      const upBtn = modal.el.querySelector('#btn-upload-img');
-      if (upBtn) {
-        upBtn.onclick = async () => {
-          const fi = modal.el.querySelector('#prod-upload-file');
-          if (!fi.files.length) { toast('Vui lòng chọn file ảnh.', 'error'); return; }
-          const fd = new FormData();
-          fd.append('image', fi.files[0]);
-          fd.append('is_primary', '1');
-          try {
-            const r = await window.Api.upload(`api/admin/products/${productId}/images`, fd);
-            modal.el.querySelector('[name="image_url"]').value = r.data.image_url;
-            toast('Đã tải ảnh bền vững vào CSDL!', 'success');
-          } catch (err) { toast(err.message, 'error'); }
-        };
-      }
-
       modal.el.querySelector('#prod-editor-form').onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
@@ -282,6 +405,10 @@ window.AdminPages = (() => {
           spec_key: r.querySelector('.sp-key').value.trim(),
           spec_value: r.querySelector('.sp-val').value.trim(),
         })).filter((x) => x.spec_key && x.spec_value);
+
+        const urlImages = Array.from(urlListEl.querySelectorAll('.prod-img-url-inp'))
+          .map((inp) => inp.value.trim())
+          .filter((u) => u !== '');
 
         const payload = {
           category_id: Number(fd.get('category_id')),
@@ -296,16 +423,21 @@ window.AdminPages = (() => {
           short_description: fd.get('short_description'),
           description: fd.get('description'),
           status: fd.get('status'),
-          image_url: fd.get('image_url'),
+          images: urlImages,
           is_featured: !!fd.get('is_featured'),
           is_new: !!fd.get('is_new'),
           specs,
         };
         try {
-          if (productId > 0) await window.Api.put(`api/admin/products/${productId}`, payload);
-          else await window.Api.post('api/admin/products', payload);
+          const saveRes = productId > 0
+            ? await window.Api.put(`api/admin/products/${productId}`, payload)
+            : await window.Api.post('api/admin/products', payload);
+          const savedId = productId > 0 ? productId : saveRes.data?.product_id;
+          if (savedId && filesInput?.files?.length) {
+            await uploadSelectedFiles(savedId);
+          }
           closeModal();
-          toast('Đã lưu sản phẩm thành công!', 'success');
+          toast('Đã lưu sản phẩm và hình ảnh thành công!', 'success');
           products(root);
         } catch (err) { toast(err.message, 'error'); }
       };
