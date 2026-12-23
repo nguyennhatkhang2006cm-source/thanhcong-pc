@@ -18,7 +18,7 @@ $companyName = Security::esc((string)($store['company'] ?? 'Công ty TNHH MTV Th
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/style.css?v=1.0.0">
+    <link rel="stylesheet" href="assets/css/style.css?v=1.0.1">
 </head>
 <body>
     <div id="app" data-company="<?= $companyName ?>">
@@ -38,11 +38,11 @@ $companyName = Security::esc((string)($store['company'] ?? 'Công ty TNHH MTV Th
             'store'     => $store,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
     </script>
-    <script src="assets/js/utils.js?v=1.0.0"></script>
-    <script src="assets/js/api.js?v=1.0.0"></script>
-    <script src="assets/js/components.js?v=1.0.0"></script>
-    <script src="assets/js/store-pages.js?v=1.0.0"></script>
-    <script src="assets/js/admin-pages.js?v=1.0.0"></script>
-    <script src="assets/js/app.js?v=1.0.0"></script>
+    <script src="assets/js/utils.js?v=1.0.1"></script>
+    <script src="assets/js/api.js?v=1.0.1"></script>
+    <script src="assets/js/components.js?v=1.0.1"></script>
+    <script src="assets/js/store-pages.js?v=1.0.1"></script>
+    <script src="assets/js/admin-pages.js?v=1.0.1"></script>
+    <script src="assets/js/app.js?v=1.0.1"></script>
 </body>
 </html>

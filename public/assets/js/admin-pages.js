@@ -589,7 +589,7 @@ window.AdminPages = (() => {
 
     root.innerHTML = layout('/admin/rules', 'Quản lý quy tắc tương thích linh kiện', `
       <div class="panel" style="background:var(--primary-soft);border-color:var(--primary-soft-border);margin-bottom:18px">
-        <p style="margin:0;color:var(--obsidian);font-size:13.5px"><strong>Cơ chế động:</strong> Khu vực <em>"Linh kiện tương thích gợi ý"</em> trên trang chi tiết sản phẩm đọc trực tiếp từ bảng <code>compatibility_rules</code> dưới đây. Thay đổi tại đây có hiệu lực ngay lập tức!</p>
+        <p style="margin:0;color:var(--obsidian);font-size:13.5px"><strong>Cơ chế động:</strong> Khu vực <em>"Linh kiện tương thích gợi ý"</em>&nbsp;trên trang chi tiết sản phẩm đọc trực tiếp từ bảng <code>compatibility_rules</code> dưới đây. Thay đổi tại đây có hiệu lực ngay lập tức!</p>
       </div>
       <div class="panel table-wrap">
         <table class="data-table">
