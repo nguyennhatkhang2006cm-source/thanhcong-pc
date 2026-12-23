@@ -46,7 +46,11 @@ if ($path === '/health' || $path === '/api/health') {
         \App\Core\Database::getConnection()->query('SELECT 1');
         Response::ok(['status' => 'healthy', 'timestamp' => date(DATE_ATOM)]);
     } catch (\Throwable $e) {
-        Response::error('Database unavailable', 503);
+        Response::error(
+            'Database unavailable: ' . $e->getMessage(),
+            503,
+            ['db' => \App\Core\Database::safeDiagnostics()]
+        );
     }
 }
 

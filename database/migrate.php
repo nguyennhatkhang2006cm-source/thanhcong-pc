@@ -10,7 +10,27 @@ require_once __DIR__ . '/../backend/bootstrap.php';
 use App\Core\Database;
 
 $force = in_array('--force', $argv, true);
-$pdo = Database::getConnection();
+try {
+    $pdo = Database::getConnection();
+} catch (Throwable $e) {
+    // Nếu DB chưa tồn tại (SQLSTATE 1049), kết nối không chỉ định dbname để tự tạo
+    $cfg = $GLOBALS['APP_CONFIG']['db'] ?? [];
+    if (str_contains($e->getMessage(), '1049') || str_contains($e->getMessage(), 'Unknown database')) {
+        $dsnNoDb = "mysql:host={$cfg['host']};port={$cfg['port']};charset=utf8mb4";
+        $opts = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION];
+        $ca = '/etc/ssl/certs/ca-certificates.crt';
+        if (in_array($cfg['ssl_mode'] ?? '', ['required', 'verify_ca', 'verify_identity'], true) && is_file($ca)) {
+            $opts[PDO::MYSQL_ATTR_SSL_CA] = $ca;
+            $opts[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = false;
+        }
+        $tmpPdo = new PDO($dsnNoDb, (string)$cfg['user'], (string)$cfg['pass'], $opts);
+        $dbNameSafe = str_replace('`', '', (string)$cfg['name']);
+        $tmpPdo->exec("CREATE DATABASE IF NOT EXISTS `{$dbNameSafe}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        $pdo = Database::getConnection();
+    } else {
+        throw $e;
+    }
+}
 
 // Kiểm tra xem database đã có bảng roles & dữ liệu hay chưa
 $hasTables = false;

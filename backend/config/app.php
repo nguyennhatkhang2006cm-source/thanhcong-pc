@@ -4,9 +4,26 @@ declare(strict_types=1);
 $env = static fn(string $key, string $default = ''): string =>
     (getenv($key) !== false && getenv($key) !== '') ? (string)getenv($key) : $default;
 
-// Hỗ trợ parse DATABASE_URL / MYSQL_URL (Railway, Render, Aiven, PlanetScale)
-$dbUrlRaw = $env('DATABASE_URL', $env('MYSQL_URL', ''));
+// Hỗ trợ parse DATABASE_URL / MYSQL_URL (Railway, Render, Aiven, PlanetScale, TiDB Cloud)
+$dbUrlRaw = trim($env('DATABASE_URL', $env('MYSQL_URL', '')));
 $parsedUrl = $dbUrlRaw !== '' ? parse_url($dbUrlRaw) : false;
+$parsedPath = ($parsedUrl && isset($parsedUrl['path'])) ? trim((string)$parsedUrl['path'], '/') : '';
+$parsedQuery = [];
+if ($parsedUrl && !empty($parsedUrl['query'])) {
+    parse_str((string)$parsedUrl['query'], $parsedQuery);
+}
+
+$dbHost = $parsedUrl ? (string)($parsedUrl['host'] ?? '127.0.0.1') : $env('DB_HOST', '127.0.0.1');
+$defaultSslMode = 'preferred';
+if (
+    !empty($parsedQuery['ssl-mode']) || !empty($parsedQuery['sslmode']) || !empty($parsedQuery['tls'])
+    || str_contains($dbHost, 'tidbcloud.com')
+    || str_contains($dbHost, 'aivencloud.com')
+    || str_contains($dbHost, 'psdb.cloud')
+    || str_contains($dbHost, 'ondigitalocean.com')
+) {
+    $defaultSslMode = 'required';
+}
 
 return [
     'name'             => 'Công ty TNHH MTV Thương mại Dịch vụ Tin học Thành Công',
@@ -24,14 +41,15 @@ return [
     'upload_dir'       => $env('UPLOAD_DIR', BASE_PATH . '/public/uploads'),
     'max_upload_bytes' => (int)$env('MAX_UPLOAD_BYTES', (string)(5 * 1024 * 1024)),
     'db' => [
-        'host'     => $parsedUrl ? ($parsedUrl['host'] ?? '127.0.0.1') : $env('DB_HOST', '127.0.0.1'),
+        'has_url'  => $dbUrlRaw !== '',
+        'host'     => $dbHost,
         'port'     => $parsedUrl ? (int)($parsedUrl['port'] ?? 3306) : (int)$env('DB_PORT', '3306'),
-        'name'     => $parsedUrl ? ltrim($parsedUrl['path'] ?? 'thanhcong_pc', '/') : $env('DB_NAME', 'thanhcong_pc'),
-        'user'     => $parsedUrl ? urldecode($parsedUrl['user'] ?? 'root') : $env('DB_USER', 'root'),
-        'pass'     => $parsedUrl ? urldecode($parsedUrl['pass'] ?? '') : $env('DB_PASS', ''),
+        'name'     => $parsedPath !== '' ? $parsedPath : $env('DB_NAME', 'thanhcong_pc'),
+        'user'     => $parsedUrl ? urldecode((string)($parsedUrl['user'] ?? 'root')) : $env('DB_USER', 'root'),
+        'pass'     => $parsedUrl ? urldecode((string)($parsedUrl['pass'] ?? '')) : $env('DB_PASS', ''),
         'charset'  => 'utf8mb4',
         'ssl_ca'   => $env('DB_SSL_CA', ''),
-        'ssl_mode' => strtolower($env('DB_SSL_MODE', 'preferred')),
+        'ssl_mode' => strtolower($env('DB_SSL_MODE', $defaultSslMode)),
     ],
     'store_info' => [
         'company'  => 'Công ty TNHH MTV Thương mại Dịch vụ Tin học Thành Công',

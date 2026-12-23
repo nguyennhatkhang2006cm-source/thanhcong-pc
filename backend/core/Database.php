@@ -32,19 +32,27 @@ class Database
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => false,
+            PDO::ATTR_TIMEOUT            => 8,
             PDO::MYSQL_ATTR_INIT_COMMAND => "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci",
         ];
+
+        // Hỗ trợ cả đường dẫn file CA lẫn nội dung PEM dán trực tiếp vào biến môi trường DB_SSL_CA
+        if ($sslCa !== '' && str_contains($sslCa, 'BEGIN CERTIFICATE')) {
+            $tmpCa = sys_get_temp_dir() . '/thanhcong_db_ca.pem';
+            @file_put_contents($tmpCa, $sslCa);
+            $sslCa = $tmpCa;
+        }
 
         // Hỗ trợ kết nối SSL tới Cloud DB (Aiven, TiDB Cloud, PlanetScale, Azure...)
         if ($sslCa !== '' && is_file($sslCa)) {
             $options[PDO::MYSQL_ATTR_SSL_CA] = $sslCa;
-            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = true;
-        } elseif ($sslMode === 'required' || $sslMode === 'verify_ca') {
-            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = false;
+            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = ($sslMode === 'verify_ca' || $sslMode === 'verify_identity');
+        } elseif ($sslMode === 'required' || $sslMode === 'verify_ca' || $sslMode === 'verify_identity') {
             $systemCa = '/etc/ssl/certs/ca-certificates.crt';
             if (is_file($systemCa)) {
                 $options[PDO::MYSQL_ATTR_SSL_CA] = $systemCa;
             }
+            $options[PDO::MYSQL_ATTR_SSL_VERIFY_SERVER_CERT] = ($sslMode === 'verify_ca' || $sslMode === 'verify_identity');
         }
 
         try {
@@ -55,10 +63,22 @@ class Database
             throw new RuntimeException(
                 $debug
                     ? 'Không thể kết nối cơ sở dữ liệu: ' . $e->getMessage()
-                    : 'Không thể kết nối cơ sở dữ liệu. Vui lòng kiểm tra cấu hình môi trường.'
+                    : 'Không thể kết nối cơ sở dữ liệu (' . $e->getCode() . '). Vui lòng kiểm tra cấu hình môi trường.'
             );
         }
 
         return self::$instance;
+    }
+
+    public static function safeDiagnostics(): array
+    {
+        $cfg = $GLOBALS['APP_CONFIG']['db'] ?? [];
+        return [
+            'has_database_url' => !empty($cfg['has_url']),
+            'host'             => (string)($cfg['host'] ?? ''),
+            'port'             => (int)($cfg['port'] ?? 3306),
+            'database'         => (string)($cfg['name'] ?? ''),
+            'ssl_mode'         => (string)($cfg['ssl_mode'] ?? ''),
+        ];
     }
 }
