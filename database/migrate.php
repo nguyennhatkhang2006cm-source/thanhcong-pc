@@ -64,6 +64,10 @@ if (!$hasRoles || $force) {
     $execSqlFile($pdo, __DIR__ . '/schema.sql');
     echo "[migrate] Đang nạp dữ liệu nền sạch từ database/seed.sql...\n";
     $execSqlFile($pdo, __DIR__ . '/seed.sql');
+    echo "[migrate] Đang nạp bộ sản phẩm CPU & Mainboard mới từ database/seed_cpu_mainboard_2026.sql...\n";
+    $execSqlFile($pdo, __DIR__ . '/seed_cpu_mainboard_2026.sql');
+    $pdo->prepare("INSERT IGNORE INTO system_migrations (migration_key) VALUES (?)")
+        ->execute(['2026_12_24_seed_cpu_mainboard_2026_v4']);
 } else {
     // -----------------------------------------------------------------
     // 1. Nâng cấp schema tương thích ngược (VAT invoice, transfer_content, Chat, SystemMigrations)
@@ -250,6 +254,18 @@ if (!$hasRoles || $force) {
         }
         $pdo->prepare("INSERT INTO system_migrations (migration_key) VALUES (?)")->execute([$v3Key]);
         echo "[migrate] Đã bổ sung bảng quản lý banner & gợi ý sản phẩm.\n";
+    }
+
+    // -----------------------------------------------------------------
+    // 4. Nạp bộ CPU (AM5, LGA1851, ARM tham khảo) & Mainboard 2026 (v4)
+    // -----------------------------------------------------------------
+    $v4Key = '2026_12_24_seed_cpu_mainboard_2026_v4';
+    $chkMig->execute([$v4Key]);
+    if (!$chkMig->fetchColumn()) {
+        echo "[migrate] Đang nạp danh sách CPU & Mainboard mới 2026 (an toàn không trùng lặp)...\n";
+        $execSqlFile($pdo, __DIR__ . '/seed_cpu_mainboard_2026.sql');
+        $pdo->prepare("INSERT INTO system_migrations (migration_key) VALUES (?)")->execute([$v4Key]);
+        echo "[migrate] Đã nạp xong bộ sản phẩm CPU & Mainboard 2026.\n";
     }
 }
 

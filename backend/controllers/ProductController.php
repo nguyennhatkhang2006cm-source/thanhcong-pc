@@ -230,7 +230,7 @@ class ProductController
             $spStmt = $pdo->prepare(
                 "SELECT product_id, spec_key, spec_value FROM product_specs
                  WHERE product_id IN ({$ph})
-                   AND spec_key IN ('SOCKET','RAM_TYPE','FORM_FACTOR','MIN_PSU','WATTAGE','STORAGE_INTERFACE','VRAM','CAPACITY_GB','REFRESH_RATE')"
+                   AND spec_key IN ('SOCKET','CHIPSET','RAM_TYPE','FORM_FACTOR','MIN_PSU','WATTAGE','TDP','IGPU','STORAGE_INTERFACE','VRAM','CAPACITY_GB','REFRESH_RATE')"
             );
             $spStmt->execute($ids);
             $specMap = [];
@@ -294,7 +294,21 @@ class ProductController
              WHERE product_id = ? ORDER BY spec_id ASC"
         );
         $spStmt->execute([$pid]);
-        $product['specs'] = $spStmt->fetchAll(PDO::FETCH_ASSOC);
+        $specs = $spStmt->fetchAll(PDO::FETCH_ASSOC);
+        $product['specs'] = $specs;
+
+        $requiresDiscreteGpu = false;
+        $isBuildEligible = true;
+        foreach ($specs as $sp) {
+            if ($sp['spec_key'] === 'IGPU' && $sp['spec_value'] === 'NO') {
+                $requiresDiscreteGpu = true;
+            }
+            if ($sp['spec_key'] === 'BUILD_ELIGIBLE' && $sp['spec_value'] === 'NO') {
+                $isBuildEligible = false;
+            }
+        }
+        $product['requires_discrete_gpu'] = $requiresDiscreteGpu;
+        $product['is_build_eligible'] = $isBuildEligible;
 
         // Đánh giá đã duyệt
         $revStmt = $pdo->prepare(

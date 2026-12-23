@@ -18,8 +18,11 @@ window.Components = (() => {
     const badgeChips = (p.badges || []).slice(0, 3).map((b) => {
       let txt = b.spec_value;
       if (b.spec_key === 'MIN_PSU') txt = `PSU≥${b.spec_value}W`;
-      else if (b.spec_key === 'WATTAGE') txt = `${b.spec_value}W`;
+      else if (b.spec_key === 'WATTAGE' || b.spec_key === 'TDP') txt = `${b.spec_value}W`;
       else if (b.spec_key === 'CAPACITY_GB') txt = `${b.spec_value}GB`;
+      else if (b.spec_key === 'IGPU') txt = b.spec_value === 'NO' ? 'Cần VGA rời' : 'Có iGPU';
+      else if (b.spec_value === 'LGA1851') txt = 'LGA 1851';
+      else if (b.spec_value === 'ARM_SOC') txt = 'ARM SoC';
       else if (b.spec_value === 'NVME_M2') txt = 'NVMe M.2';
       else if (b.spec_value === 'MATX') txt = 'mATX';
       else if (b.spec_value === 'ITX') txt = 'ITX';

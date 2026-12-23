@@ -53,15 +53,20 @@ window.Utils = (() => {
     SUPPORTED_FORM_FACTOR: 'Chuẩn main hỗ trợ',
     STORAGE_INTERFACE: 'Chuẩn ổ cứng',
     MIN_PSU: 'Nguồn khuyến nghị (W)',
+    RECOMMENDED_PSU: 'Nguồn khuyến nghị (W)',
     WATTAGE: 'Công suất thực (W)',
     EFFICIENCY: 'Chuẩn hiệu suất',
     MODULAR: 'Loại dây nguồn',
     CORES: 'Số nhân / luồng',
+    CORES_THREADS: 'Số nhân / luồng',
     TDP: 'Công suất TDP (W)',
     BASE_CLOCK: 'Xung cơ bản',
     BOOST_CLOCK: 'Xung tối đa',
     IGPU: 'Đồ họa tích hợp',
     CHIPSET: 'Chipset',
+    FORM_FACTOR_NOTE: 'Chuẩn kích thước chi tiết',
+    PLATFORM_TYPE: 'Kiến trúc / Nền tảng',
+    BUILD_ELIGIBLE: 'Ghép Build PC Desktop',
     CAPACITY_GB: 'Dung lượng (GB)',
     SPEED_MHZ: 'Bus / Tốc độ (MHz)',
     KIT: 'Bộ kit',
@@ -92,8 +97,12 @@ window.Utils = (() => {
     if (key === 'FORM_FACTOR_TIER' || key === 'MAX_FORM_FACTOR_TIER') {
       return ({ '1': '1 (Mini-ITX)', '2': '2 (mATX)', '3': '3 (ATX)' })[v] || v;
     }
-    if (key === 'MIN_PSU' || key === 'WATTAGE' || key === 'TDP' || key === 'MAX_TDP') return `${v}W`;
-    if (key === 'IGPU') return v === 'YES' ? 'Có tích hợp' : 'Không (cần VGA rời)';
+    if (key === 'MIN_PSU' || key === 'RECOMMENDED_PSU' || key === 'WATTAGE' || key === 'TDP' || key === 'MAX_TDP') return `${v}W`;
+    if (key === 'IGPU') return v === 'YES' ? 'Có tích hợp' : 'Không (bắt buộc VGA rời)';
+    if (key === 'BUILD_ELIGIBLE') return v === 'YES' ? 'Có hỗ trợ' : 'Không (Chip ARM tham khảo)';
+    if (v === 'LGA1851') return 'LGA 1851';
+    if (v === 'ARM_SOC') return 'ARM SoC tích hợp';
+    if (v === 'SOC_INTEGRATED') return 'SoC tích hợp (Mobile / Mac)';
     if (v === 'NVME_M2') return 'NVMe M.2';
     if (v === 'SATA') return 'SATA III';
     if (v === 'MATX') return 'mATX';

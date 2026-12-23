@@ -439,6 +439,14 @@ window.StorePages = (() => {
               <div class="info-kv"><span>Bảo hành</span><strong>${p.warranty_months} tháng chính hãng</strong></div>
               <div class="info-kv"><span>Danh mục</span><strong>${esc(p.category_name)}</strong></div>
             </div>
+            ${p.requires_discrete_gpu ? `
+              <div style="margin-top:14px;padding:12px 14px;border-radius:10px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;font-size:13px;line-height:1.5">
+                <strong>Lưu ý kỹ thuật (không có iGPU):</strong> Vi xử lý này không tích hợp đồ họa tích hợp — <strong>bắt buộc phải lắp kèm card màn hình (VGA rời)</strong> khi build PC để xuất hình.
+              </div>` : ''}
+            ${p.is_build_eligible === false ? `
+              <div style="margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);color:var(--text-secondary);font-size:13px;line-height:1.5">
+                <strong>Thông tin tham khảo:</strong> Đây là dòng chip ARM / SoC tích hợp (Apple Silicon / Qualcomm) để trưng bày tham khảo, không ghép lắp với mainboard PC Desktop trong công cụ <em>Build PC</em>.
+              </div>` : ''}
           </div>
         </section>
 
@@ -451,7 +459,11 @@ window.StorePages = (() => {
             </div>
             <a href="build-pc" class="btn btn-soft btn-sm" data-link>Phối trọn bộ theo ngân sách →</a>
           </div>
-          ${compatGroups.length ? `
+          ${p.is_build_eligible === false ? `
+            <div style="padding:18px;border-radius:10px;background:var(--surface-alt);color:var(--muted)">
+              Chip kiến trúc ARM / SoC tích hợp (<strong>${esc(p.name)}</strong>) không sử dụng chuẩn socket bo mạch chủ rời desktop nên được loại trừ khỏi gợi ý ghép linh kiện PC tự lắp.
+            </div>
+          ` : (compatGroups.length ? `
             <div class="tabs" id="compat-tabs">
               ${compatGroups.map((g, i) => `
                 <button type="button" class="tab-btn ${i === 0 ? 'active' : ''}" data-idx="${i}">
@@ -461,9 +473,9 @@ window.StorePages = (() => {
             <div id="compat-tab-body">${renderCompatItems(compatGroups[0])}</div>
           ` : `
             <div style="padding:18px;border-radius:10px;background:var(--surface-alt);color:var(--muted)">
-              Chưa có quy tắc gợi ý linh kiện cho nhóm sản phẩm <strong>${esc(p.category_name)}</strong> (thiết bị ngoại vi độc lập).
+              Chưa có linh kiện tương thích còn hàng khớp chuẩn kỹ thuật cho sản phẩm <strong>${esc(p.name)}</strong> (hoặc đây là thiết bị ngoại vi độc lập).
             </div>
-          `}
+          `)}
         </section>
 
         <div class="detail-split">
@@ -583,21 +595,22 @@ window.StorePages = (() => {
           <form id="builder-form" class="form-grid-3" style="align-items:end">
             <div class="field" style="margin:0">
               <label>Ngân sách dự kiến (VNĐ)</label>
-              <input type="number" class="input" name="budget" id="builder-budget" value="28000000" min="15000000" max="150000000" step="1000000">
+              <input type="number" class="input" name="budget" id="builder-budget" value="28000000" min="10000000" max="150000000" step="1000000">
             </div>
             <div class="field" style="margin:0">
               <label>Nền tảng CPU ưu tiên</label>
               <select class="select" name="platform" id="builder-platform">
                 <option value="ANY">Tự động chọn tốt nhất</option>
-                <option value="LGA1700">Intel Socket LGA1700 (Thế hệ 14)</option>
-                <option value="AM5">AMD Socket AM5 (Ryzen 7000 DDR5)</option>
+                <option value="AM5">AMD Socket AM5 (Ryzen 7000 / 9000 — DDR5)</option>
+                <option value="LGA1851">Intel Socket LGA 1851 (Core Ultra Series 2 — DDR5)</option>
+                <option value="LGA1700">Intel Socket LGA 1700 (Thế hệ 12–14)</option>
                 <option value="AM4">AMD Socket AM4 (Ryzen 5000 tiết kiệm)</option>
               </select>
             </div>
             <button type="submit" class="btn btn-primary btn-lg">${icons.spark}Đề xuất cấu hình</button>
           </form>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-            ${[22000000, 28000000, 38000000, 55000000].map((v) => `<button type="button" class="btn btn-soft btn-sm" data-preset="${v}">${vnd(v)}</button>`).join('')}
+            ${[18000000, 28000000, 38000000, 55000000].map((v) => `<button type="button" class="btn btn-soft btn-sm" data-preset="${v}">${vnd(v)}</button>`).join('')}
           </div>
         </div>
         <div id="builder-result"></div>
@@ -607,24 +620,34 @@ window.StorePages = (() => {
       const budget = Number(document.getElementById('builder-budget').value || 28000000);
       const platform = document.getElementById('builder-platform').value;
       const box = document.getElementById('builder-result');
-      box.innerHTML = `<div class="panel" style="text-align:center;color:var(--muted)">Đang tính toán tổ hợp 8 linh kiện tương thích tốt nhất...</div>`;
+      box.innerHTML = `<div class="panel" style="text-align:center;color:var(--muted)">Đang tính toán tổ hợp linh kiện tương thích tối ưu theo ngân sách...</div>`;
       const res = await window.Api.get(`api/build-pc?budget=${budget}&platform=${encodeURIComponent(platform)}`);
       const d = res.data;
       if (!d.found) {
         box.innerHTML = `<div class="empty-state"><h3>Chưa tìm được cấu hình phù hợp</h3><p>${esc(d.message)}</p></div>`;
         return;
       }
+      const warnList = d.warnings || [];
+      const missingList = d.missing_slots || [];
       box.innerHTML = `
         <div class="compat-section">
           <div class="compat-head">
             <div>
-              <h2>Cấu hình đề xuất đạt chuẩn tương thích 100%</h2>
+              <h2>${d.partial_stock ? 'Cấu hình nền tảng đề xuất (theo linh kiện đang có sẵn)' : 'Cấu hình đề xuất đạt chuẩn tương thích 100%'}</h2>
               <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-                ${d.checks.map((ck) => `<span class="badge badge-success">${icons.check}${esc(ck)}</span>`).join('')}
+                ${(d.checks || []).map((ck) => `<span class="badge badge-success">${icons.check}${esc(ck)}</span>`).join('')}
               </div>
+              ${warnList.length ? `
+                <div style="margin-top:10px;padding:10px 12px;border-radius:9px;background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;font-size:13px">
+                  ${warnList.map((w) => `<div><strong>Lưu ý:</strong> ${esc(w)}</div>`).join('')}
+                </div>` : ''}
+              ${missingList.length ? `
+                <div style="margin-top:10px;padding:10px 12px;border-radius:9px;background:var(--primary-soft);border:1px solid var(--primary-soft-border);color:var(--obsidian);font-size:13px">
+                  <strong>Các nhóm linh kiện bổ sung chưa nhập kho:</strong> ${missingList.map((m) => esc(m)).join(' • ')} (số dư ngân sách bên phải dùng để dự trù cho các món này).
+                </div>` : ''}
             </div>
             <div style="text-align:right">
-              <div style="font-size:12.5px;color:var(--muted)">Tổng chi phí dự kiến</div>
+              <div style="font-size:12.5px;color:var(--muted)">Tổng chi phí linh kiện đã chọn</div>
               <div class="detail-price">${vnd(d.total)}</div>
               <div style="font-size:12.5px;color:var(--success)">Còn dư ngân sách: ${vnd(d.remaining)}</div>
             </div>
@@ -651,7 +674,7 @@ window.StorePages = (() => {
           </div>
           ${!isAdmin() ? `
             <div style="display:flex;justify-content:flex-end;margin-top:18px">
-              <button type="button" class="btn btn-primary btn-lg" id="btn-add-full-build">${icons.cart}Thêm trọn bộ 8 linh kiện vào giỏ hàng</button>
+              <button type="button" class="btn btn-primary btn-lg" id="btn-add-full-build">${icons.cart}Thêm ${d.items.length} linh kiện đã chọn vào giỏ hàng</button>
             </div>` : ''}
         </div>`;
       const addAll = box.querySelector('#btn-add-full-build');
