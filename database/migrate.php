@@ -178,6 +178,66 @@ if (!$hasRoles || $force) {
     } else {
         echo "[migrate] Cơ sở dữ liệu đã được nâng cấp và dọn dẹp trước đó (bỏ qua).\n";
     }
+
+    // -----------------------------------------------------------------
+    // 3. Nâng cấp tương thích ngược cho Banner & Gợi ý sản phẩm (v3)
+    // -----------------------------------------------------------------
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS site_banners (
+            banner_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            placement ENUM('hero_slide', 'hero_side', 'mid_banner') NOT NULL DEFAULT 'hero_slide',
+            badge_text VARCHAR(120) NULL,
+            badge_variant ENUM('primary', 'success', 'warning') NOT NULL DEFAULT 'primary',
+            title VARCHAR(255) NOT NULL,
+            subtitle TEXT NULL,
+            image_url VARCHAR(500) NULL,
+            image_data LONGBLOB NULL,
+            mime_type VARCHAR(80) NULL,
+            overlay_theme VARCHAR(30) NOT NULL DEFAULT 'dark',
+            cta_primary_text VARCHAR(120) NULL,
+            cta_primary_link VARCHAR(255) NULL,
+            cta_secondary_text VARCHAR(120) NULL,
+            cta_secondary_link VARCHAR(255) NULL,
+            sort_order INT NOT NULL DEFAULT 0,
+            is_active TINYINT(1) NOT NULL DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX idx_banners_placement (placement, is_active, sort_order)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $pdo->exec("
+        CREATE TABLE IF NOT EXISTS homepage_suggestions (
+            suggestion_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            section_key ENUM('featured', 'recommended') NOT NULL DEFAULT 'featured',
+            product_id INT UNSIGNED NOT NULL,
+            badge_text VARCHAR(80) NULL,
+            reason_text VARCHAR(180) NULL,
+            sort_order INT NOT NULL DEFAULT 0,
+            is_active TINYINT(1) NOT NULL DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE KEY uq_home_sug_section_product (section_key, product_id),
+            INDEX idx_home_sug_sort (section_key, is_active, sort_order, suggestion_id),
+            CONSTRAINT fk_home_sug_product FOREIGN KEY (product_id) REFERENCES products(product_id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    ");
+
+    $v3Key = '2026_12_24_admin_banners_and_suggestions_v3';
+    $chkMig->execute([$v3Key]);
+    if (!$chkMig->fetchColumn()) {
+        if ((int)$pdo->query("SELECT COUNT(*) FROM site_banners")->fetchColumn() === 0) {
+            $pdo->exec("
+                INSERT INTO site_banners (banner_id, placement, badge_text, badge_variant, title, subtitle, image_url, overlay_theme, cta_primary_text, cta_primary_link, cta_secondary_text, cta_secondary_link, sort_order, is_active) VALUES
+                (1, 'hero_slide', 'Tin học Thành Công • Chính hãng 100%', 'primary', 'Nâng cấp PC chuẩn xác với gợi ý tương thích tự động', 'Hệ thống linh kiện CPU, Mainboard, RAM, VGA, SSD, Nguồn & Case chuẩn hóa thông số. Tự động lọc linh kiện lắp vừa, đủ nguồn, còn hàng ngay trên từng sản phẩm.', 'assets/images/banners/hero-pc.jpg', 'dark', 'Mua sắm linh kiện', 'san-pham', 'Build PC theo ngân sách', 'build-pc', 1, 1),
+                (2, 'hero_slide', 'Ưu đãi mùa mua sắm 2026', 'primary', 'Giảm ngay 10% tối đa 1.500.000₫ khi nhập mã THANHCONG10', 'Áp dụng cho đơn linh kiện từ 5.000.000₫. Miễn phí lắp ráp, kiểm tra tương thích và giao hàng nhanh từ 3.000.000₫ toàn quốc.', 'assets/images/banners/hero-build.jpg', 'light-side', 'Thử gợi ý từ Mainboard', 'san-pham?category=mainboard', 'Xem giá khuyến mãi', 'san-pham?sale_only=1', 2, 1),
+                (3, 'hero_side', 'Gợi ý tương thích', 'primary', 'Chọn Mainboard → Tự lọc CPU cùng socket & RAM chuẩn DDR4/DDR5', 'Kiểm tra tự động CPU, RAM, SSD, Case & Tản nhiệt còn hàng.', NULL, 'dark', 'Xem danh mục Mainboard →', 'san-pham?category=mainboard', NULL, NULL, 1, 1),
+                (4, 'hero_side', 'Kiểm tra nguồn VGA', 'success', 'Chọn VGA → Gợi ý PSU công suất thực đạt chuẩn', 'Đảm bảo an toàn công suất thực trước khi đặt mua.', NULL, 'light', 'Xem danh mục VGA →', 'san-pham?category=vga', NULL, NULL, 2, 1),
+                (5, 'mid_banner', 'Tư vấn cấu hình tự động', 'primary', 'Chưa biết phối linh kiện sao cho tương thích?', 'Chỉ cần nhập ngân sách (VD: 25.000.000₫) và chọn nền tảng Intel LGA1700 / AMD AM4 / AM5. Hệ thống tự động đề xuất bộ 8 linh kiện khớp chuẩn 100% còn hàng trong kho.', NULL, 'dark', 'Xây dựng cấu hình ngay', 'build-pc', NULL, NULL, 1, 1)
+            ");
+        }
+        $pdo->prepare("INSERT INTO system_migrations (migration_key) VALUES (?)")->execute([$v3Key]);
+        echo "[migrate] Đã bổ sung bảng quản lý banner & gợi ý sản phẩm.\n";
+    }
 }
 
 $catCount = (int)$pdo->query("SELECT COUNT(*) FROM categories")->fetchColumn();

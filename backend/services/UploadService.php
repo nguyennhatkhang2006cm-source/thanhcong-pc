@@ -69,4 +69,55 @@ class UploadService
             'is_primary' => $isPrimary ? 1 : 0,
         ];
     }
+
+    /**
+     * Lưu ảnh banner upload trực tiếp vào cột image_data (LONGBLOB) của bảng site_banners
+     * để không bị mất khi container Render/Railway khởi động lại hoặc redeploy.
+     */
+    public static function saveUploadedBannerImage(int $bannerId, array $file): array
+    {
+        if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            throw new RuntimeException('Tải ảnh banner thất bại. Vui lòng thử lại.');
+        }
+        $maxBytes = (int)($GLOBALS['APP_CONFIG']['max_upload_bytes'] ?? (5 * 1024 * 1024));
+        if ((int)$file['size'] <= 0 || (int)$file['size'] > $maxBytes) {
+            throw new RuntimeException('Kích thước ảnh banner không hợp lệ (tối đa 5MB).');
+        }
+
+        $tmp = (string)$file['tmp_name'];
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $mime = (string)$finfo->file($tmp);
+        if (!isset(self::ALLOWED_MIMES[$mime])) {
+            throw new RuntimeException('Chỉ hỗ trợ ảnh định dạng JPG, PNG, WebP hoặc GIF.');
+        }
+
+        $binary = file_get_contents($tmp);
+        if ($binary === false || $binary === '') {
+            throw new RuntimeException('Không thể đọc dữ liệu file ảnh.');
+        }
+
+        $pdo = Database::getConnection();
+        $chk = $pdo->prepare("SELECT banner_id FROM site_banners WHERE banner_id = ? LIMIT 1");
+        $chk->execute([$bannerId]);
+        if (!$chk->fetchColumn()) {
+            throw new RuntimeException('Không tìm thấy banner cần cập nhật ảnh.');
+        }
+
+        $url = "media/banner/{$bannerId}?v=" . time();
+        $upd = $pdo->prepare(
+            "UPDATE site_banners SET image_data = ?, mime_type = ?, image_url = ?, updated_at = ? WHERE banner_id = ?"
+        );
+        $upd->bindValue(1, $binary, \PDO::PARAM_LOB);
+        $upd->bindValue(2, $mime);
+        $upd->bindValue(3, $url);
+        $upd->bindValue(4, date('Y-m-d H:i:s'));
+        $upd->bindValue(5, $bannerId, \PDO::PARAM_INT);
+        $upd->execute();
+
+        return [
+            'banner_id' => $bannerId,
+            'image_url' => $url,
+            'mime_type' => $mime,
+        ];
+    }
 }

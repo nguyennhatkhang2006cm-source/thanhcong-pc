@@ -61,9 +61,39 @@ class ProductController
              FROM categories c WHERE c.is_active = 1 ORDER BY c.sort_order ASC"
         )->fetchAll(PDO::FETCH_ASSOC);
 
-        $featured = array_map([self::class, 'formatProductRow'], $pdo->query(
-            self::baseSelect() . " WHERE p.status = 'active' AND p.is_featured = 1 ORDER BY p.stock DESC, p.sold_count DESC LIMIT 8"
-        )->fetchAll(PDO::FETCH_ASSOC));
+        // Ưu tiên danh sách "Gợi ý nổi bật" do Admin cấu hình; nếu chưa cấu hình thì fallback theo is_featured = 1
+        $curatedFeatured = [];
+        $recommended = [];
+        try {
+            $sugStmt = $pdo->query(
+                "SELECT p.*, c.name AS category_name, c.slug AS category_slug, c.code AS category_code,
+                        (SELECT pi.image_url FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY pi.is_primary DESC, pi.sort_order ASC LIMIT 1) AS image_url,
+                        hs.section_key, hs.badge_text AS suggestion_badge, hs.reason_text AS suggestion_reason
+                 FROM homepage_suggestions hs
+                 INNER JOIN products p ON p.product_id = hs.product_id
+                 INNER JOIN categories c ON c.category_id = p.category_id
+                 WHERE hs.is_active = 1 AND p.status = 'active'
+                 ORDER BY hs.sort_order ASC, hs.suggestion_id ASC"
+            );
+            foreach ($sugStmt->fetchAll(PDO::FETCH_ASSOC) as $sRow) {
+                $formatted = self::formatProductRow($sRow);
+                if (($sRow['section_key'] ?? 'featured') === 'recommended') {
+                    $recommended[] = $formatted;
+                } else {
+                    $curatedFeatured[] = $formatted;
+                }
+            }
+        } catch (\Throwable $e) {
+            // Bỏ qua nếu bảng homepage_suggestions chưa tạo
+        }
+
+        if (!empty($curatedFeatured)) {
+            $featured = array_slice($curatedFeatured, 0, 8);
+        } else {
+            $featured = array_map([self::class, 'formatProductRow'], $pdo->query(
+                self::baseSelect() . " WHERE p.status = 'active' AND p.is_featured = 1 ORDER BY p.stock DESC, p.sold_count DESC LIMIT 8"
+            )->fetchAll(PDO::FETCH_ASSOC));
+        }
 
         $newest = array_map([self::class, 'formatProductRow'], $pdo->query(
             self::baseSelect() . " WHERE p.status = 'active' AND p.is_new = 1 ORDER BY p.created_at DESC, p.product_id DESC LIMIT 8"
@@ -75,12 +105,45 @@ class ProductController
 
         $brands = $pdo->query("SELECT DISTINCT brand FROM products WHERE status = 'active' ORDER BY brand ASC")->fetchAll(PDO::FETCH_COLUMN);
 
+        // Tải banner & thẻ gợi ý cạnh banner từ DB
+        $heroSlides = [];
+        $heroSides = [];
+        $midBanners = [];
+        try {
+            $bStmt = $pdo->query(
+                "SELECT banner_id, placement, badge_text, badge_variant, title, subtitle, image_url,
+                        overlay_theme, cta_primary_text, cta_primary_link, cta_secondary_text, cta_secondary_link, sort_order
+                 FROM site_banners
+                 WHERE is_active = 1
+                 ORDER BY sort_order ASC, banner_id ASC"
+            );
+            foreach ($bStmt->fetchAll(PDO::FETCH_ASSOC) as $bRow) {
+                $bRow['banner_id'] = (int)$bRow['banner_id'];
+                $bRow['sort_order'] = (int)$bRow['sort_order'];
+                if ($bRow['placement'] === 'hero_side') {
+                    $heroSides[] = $bRow;
+                } elseif ($bRow['placement'] === 'mid_banner') {
+                    $midBanners[] = $bRow;
+                } else {
+                    $heroSlides[] = $bRow;
+                }
+            }
+        } catch (\Throwable $e) {
+            // Bỏ qua nếu bảng site_banners chưa tạo
+        }
+
         Response::ok([
             'categories'  => $cats,
             'featured'    => $featured,
             'newest'      => $newest,
             'bestsellers' => $bestsellers,
+            'recommended' => $recommended,
             'brands'      => $brands,
+            'banners'     => [
+                'hero_slides' => $heroSlides,
+                'hero_sides'  => $heroSides,
+                'mid_banners' => $midBanners,
+            ],
         ]);
     }
 

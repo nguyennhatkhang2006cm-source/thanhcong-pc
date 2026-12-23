@@ -45,7 +45,8 @@ thanhcong-pc/
 
 ## 3. Điểm nổi bật kỹ thuật
 
-- **Chuẩn 15 bảng TMĐT + mở rộng chat/migration**: `roles`, `users`, `categories`, `products`, `product_images`, `carts`, `cart_details`, `orders`, `order_details`, `payments`, `reviews`, `coupons`, `favorites`, `product_specs`, `compatibility_rules`, kèm `chat_messages` và `system_migrations`.
+- **Chuẩn 15 bảng TMĐT + mở rộng chat/banner/gợi ý**: `roles`, `users`, `categories`, `products`, `product_images`, `carts`, `cart_details`, `orders`, `order_details`, `payments`, `reviews`, `coupons`, `favorites`, `product_specs`, `compatibility_rules`, kèm `chat_messages`, `site_banners`, `homepage_suggestions` và `system_migrations`.
+- **Quản trị Banner & Gợi ý sản phẩm (`/admin/banners`)**: Admin có thể chỉnh sửa/thêm/xóa/ẩn-hiện banner trượt trang chủ (kèm upload ảnh lưu bền vững vào DB qua `/media/banner/{id}`), các thẻ gợi ý cạnh banner, banner giữa trang và ghim danh sách sản phẩm gợi ý trên trang chủ.
 - **Chuẩn múi giờ Việt Nam (`Asia/Ho_Chi_Minh`, GMT+7)**: Đồng bộ xuyên suốt từ OS/PHP (`TZ=Asia/Ho_Chi_Minh`), PDO session (`SET time_zone = '+07:00'`), API JSON đến hiển thị Frontend/Admin/Hóa đơn.
 - **Gợi ý tương thích tự động**: Đọc 100% động từ `compatibility_rules` & `product_specs` (`=` và `>=`), lọc `stock > 0` và `status = 'active'`.
 - **Thanh toán VietQR VietinBank & Hóa đơn VAT**:

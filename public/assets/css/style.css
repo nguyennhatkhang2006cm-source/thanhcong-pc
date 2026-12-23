@@ -798,3 +798,22 @@ button { cursor: pointer; }
   .support-fab span { display: none; }
   .support-fab { padding: 14px; }
 }
+
+.suggestion-reason-pill {
+  font-size: 11.5px; color: var(--primary); background: var(--primary-soft);
+  border: 1px solid var(--primary-soft-border); border-radius: 6px;
+  padding: 3px 8px; margin-bottom: 6px; display: inline-block; font-weight: 600;
+}
+.admin-banner-card {
+  display: grid; grid-template-columns: 200px minmax(0, 1fr) auto; gap: 16px; align-items: center;
+  padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: #fff; margin-bottom: 12px;
+}
+.admin-banner-thumb {
+  width: 200px; height: 110px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border);
+  background: var(--obsidian); display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 700; text-align: center; padding: 8px;
+}
+.admin-banner-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (max-width: 780px) {
+  .admin-banner-card { grid-template-columns: 1fr; }
+  .admin-banner-thumb { width: 100%; height: 140px; }
+}

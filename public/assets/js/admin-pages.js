@@ -11,6 +11,7 @@ window.AdminPages = (() => {
     { path: '/admin/customers',  label: 'Khách hàng',           icon: icons.users },
     { path: '/admin/coupons',    label: 'Khuyến mãi / Coupon',  icon: icons.tag },
     { path: '/admin/rules',      label: 'Quy tắc tương thích',  icon: icons.link },
+    { path: '/admin/banners',    label: 'Banner & Gợi ý SP',    icon: icons.spark },
     { path: '/admin/chat',       label: 'Tin nhắn hỗ trợ',      icon: icons.chat },
   ];
 
@@ -782,6 +783,389 @@ window.AdminPages = (() => {
     }, 5000);
   }
 
+  async function banners(root, activeTab = 'hero_slide') {
+    const [bRes, sRes] = await Promise.all([
+      window.Api.get('api/admin/banners'),
+      window.Api.get('api/admin/suggestions'),
+    ]);
+    const allBanners = bRes.data || [];
+    const { suggestions = [], products: allProducts = [] } = sRes.data || {};
+
+    const heroMain = allBanners.filter((b) => b.placement === 'hero_slide' || b.placement === 'mid_banner');
+    const heroSides = allBanners.filter((b) => b.placement === 'hero_side');
+
+    const renderBannerList = (items, emptyText) => {
+      if (!items.length) {
+        return `<div class="panel" style="text-align:center;padding:36px;color:var(--muted)">${esc(emptyText)}</div>`;
+      }
+      return items.map((b) => {
+        const placeLabel = b.placement === 'hero_side'
+          ? 'Thẻ gợi ý cột phải'
+          : (b.placement === 'mid_banner' ? 'Banner giữa trang' : 'Banner chính (Hero Slider)');
+        const hasImg = !!b.image_url;
+        return `
+          <div class="admin-banner-card">
+            <div class="admin-banner-thumb" style="${b.overlay_theme === 'light' ? 'background:#F1F5F9;color:#0F172A' : ''}">
+              ${hasImg ? `<img src="${esc(assetUrl(b.image_url))}" alt="${esc(b.title)}">` : `<span>${esc(placeLabel)}</span>`}
+            </div>
+            <div style="min-width:0">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+                <span class="badge badge-primary">${esc(placeLabel)}</span>
+                ${b.badge_text ? `<span class="badge badge-${esc(b.badge_variant || 'primary')}">${esc(b.badge_text)}</span>` : ''}
+                <span class="badge ${b.is_active ? 'badge-success' : 'badge-danger'}">${b.is_active ? 'Đang hiển thị' : 'Đang ẩn'}</span>
+                <span class="mono" style="font-size:12px;color:var(--muted)">Thứ tự: ${b.sort_order}</span>
+              </div>
+              <h3 style="margin:0 0 4px;font-size:16px">${esc(b.title)}</h3>
+              ${b.subtitle ? `<p style="margin:0 0 6px;color:var(--text-secondary);font-size:13px">${esc(b.subtitle)}</p>` : ''}
+              <div style="font-size:12px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap">
+                ${b.cta_primary_text ? `<span>Nút 1: <strong>${esc(b.cta_primary_text)}</strong> → <code>${esc(b.cta_primary_link || '')}</code></span>` : ''}
+                ${b.cta_secondary_text ? `<span>Nút 2: <strong>${esc(b.cta_secondary_text)}</strong> → <code>${esc(b.cta_secondary_link || '')}</code></span>` : ''}
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;min-width:130px">
+              <button type="button" class="btn btn-soft btn-sm" data-ebanner="${b.banner_id}">Sửa & Đổi ảnh</button>
+              <button type="button" class="btn btn-outline btn-sm" data-toggle-banner="${b.banner_id}">${b.is_active ? 'Ẩn banner' : 'Hiện banner'}</button>
+              <button type="button" class="btn btn-danger btn-sm" data-dbanner="${b.banner_id}">${icons.trash} Xóa</button>
+            </div>
+          </div>`;
+      }).join('');
+    };
+
+    const renderSuggestionsTab = () => {
+      const activeProds = allProducts.filter((p) => p.status === 'active');
+      return `
+        <div class="panel" style="background:var(--primary-soft);border-color:var(--primary-soft-border);margin-bottom:18px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+            <p style="margin:0;color:var(--obsidian);font-size:13.5px">
+              <strong>Tùy chỉnh Gợi ý sản phẩm Trang chủ:</strong> Chọn trực tiếp các sản phẩm hiển thị ở tab <em>"Gợi ý nổi bật"</em> hoặc mục <em>"Gợi ý sản phẩm dành cho bạn"</em>. (Nếu muốn chỉnh logic tự động ghép cặp theo socket/nguồn ở trang chi tiết sản phẩm, hãy mở <a href="admin/rules" data-link style="color:var(--primary);font-weight:700;text-decoration:underline">Quy tắc tương thích</a>.)
+            </p>
+            <a href="admin/products" class="btn btn-outline btn-sm" data-link>Quản lý sản phẩm</a>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-bottom:18px">
+          <h3 style="margin:0 0 12px;font-size:16px">Thêm sản phẩm vào danh sách gợi ý trang chủ</h3>
+          ${activeProds.length ? `
+          <form id="add-sug-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;align-items:end">
+            <div class="field" style="margin:0">
+              <label>Chọn sản phẩm *</label>
+              <select class="select" name="product_id" required>
+                ${activeProds.map((p) => `<option value="${p.product_id}">[${esc(p.sku)}] ${esc(p.name)} (${vnd(p.sale_price || p.price)} • Kho: ${p.stock})</option>`).join('')}
+              </select>
+            </div>
+            <div class="field" style="margin:0">
+              <label>Vị trí hiển thị</label>
+              <select class="select" name="section_key">
+                <option value="featured">Tab Gợi ý nổi bật</option>
+                <option value="recommended">Mục Gợi ý dành cho bạn</option>
+              </select>
+            </div>
+            <div class="field" style="margin:0">
+              <label>Nhãn gợi ý</label>
+              <input class="input" name="badge_text" placeholder="VD: Khuyên dùng" maxlength="80">
+            </div>
+            <div class="field" style="margin:0">
+              <label>Lý do / Ghi chú ngắn</label>
+              <input class="input" name="reason_text" placeholder="VD: Best P/P Gaming 2K" maxlength="180">
+            </div>
+            <div class="field" style="margin:0">
+              <label>Thứ tự</label>
+              <input class="input" type="number" name="sort_order" value="1">
+            </div>
+            <button type="submit" class="btn btn-primary">${icons.plus}Thêm gợi ý</button>
+          </form>` : `
+          <div style="color:var(--muted);font-size:13.5px">Hiện chưa có sản phẩm nào đang kinh doanh trong kho. Hãy <a href="admin/products" data-link style="color:var(--primary);font-weight:700">thêm sản phẩm mới</a> trước khi ghim vào danh sách gợi ý.</div>`}
+        </div>
+
+        <div class="panel table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>Vị trí</th><th>Sản phẩm</th><th>Nhãn & Lý do gợi ý</th><th>Giá / Tồn kho</th><th>Thứ tự</th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr>
+            </thead>
+            <tbody>
+              ${suggestions.length ? suggestions.map((s) => `
+                <tr>
+                  <td><span class="badge ${s.section_key === 'recommended' ? 'badge-success' : 'badge-primary'}">${s.section_key === 'recommended' ? 'Gợi ý dành cho bạn' : 'Gợi ý nổi bật'}</span></td>
+                  <td>
+                    <strong>${esc(s.product_name)}</strong>
+                    <div style="font-size:12px;color:var(--muted)"><code>${esc(s.sku)}</code> • ${esc(s.category_name)}</div>
+                  </td>
+                  <td>
+                    ${s.badge_text ? `<span class="badge badge-success">${esc(s.badge_text)}</span>` : '<span style="color:var(--muted)">—</span>'}
+                    ${s.reason_text ? `<div style="font-size:12px;color:var(--text-secondary);margin-top:4px">${esc(s.reason_text)}</div>` : ''}
+                  </td>
+                  <td>
+                    <strong>${vnd(s.sale_price || s.price)}</strong>
+                    <div style="font-size:12px;color:${s.stock > 0 ? 'var(--success)' : 'var(--danger)'}">Kho: ${s.stock}</div>
+                  </td>
+                  <td class="mono">${s.sort_order}</td>
+                  <td><span class="badge ${s.is_active ? 'badge-success' : 'badge-danger'}">${s.is_active ? 'Hiển thị' : 'Đang ẩn'}</span></td>
+                  <td style="text-align:right;white-space:nowrap">
+                    <button type="button" class="btn btn-soft btn-sm" data-esug="${s.suggestion_id}">Sửa</button>
+                    <button type="button" class="btn btn-danger btn-sm" data-dsug="${s.suggestion_id}">${icons.trash}</button>
+                  </td>
+                </tr>`).join('') : `<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--muted)">Chưa có sản phẩm gợi ý thủ công nào (khi chưa ghim thủ công, tab Nổi bật tự hiển thị sản phẩm có đánh dấu Nổi bật).</td></tr>`}
+            </tbody>
+          </table>
+        </div>`;
+    };
+
+    root.innerHTML = layout('/admin/banners', 'Quản lý Banner trang web & Gợi ý sản phẩm', `
+      <div class="tabs" id="adm-banner-tabs" style="margin-bottom:18px">
+        <button type="button" class="tab-btn ${activeTab === 'hero_slide' ? 'active' : ''}" data-btab="hero_slide">Banner chính & Giữa trang (${heroMain.length})</button>
+        <button type="button" class="tab-btn ${activeTab === 'hero_side' ? 'active' : ''}" data-btab="hero_side">Thẻ gợi ý cạnh Banner (${heroSides.length})</button>
+        <button type="button" class="tab-btn ${activeTab === 'suggestions' ? 'active' : ''}" data-btab="suggestions">Gợi ý sản phẩm Trang chủ (${suggestions.length})</button>
+      </div>
+      <div id="adm-banner-tab-body">
+        ${activeTab === 'hero_side'
+          ? renderBannerList(heroSides, 'Chưa có thẻ gợi ý cạnh banner nào.')
+          : (activeTab === 'suggestions'
+            ? renderSuggestionsTab()
+            : renderBannerList(heroMain, 'Chưa có banner chính nào.'))}
+      </div>
+    `, `<div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a href="./" class="btn btn-outline btn-sm" data-link>Xem trang chủ</a>
+          <button type="button" class="btn btn-primary" id="btn-add-banner">${icons.plus}Thêm Banner / Thẻ gợi ý</button>
+        </div>`);
+    bindAdminShell(root);
+
+    root.querySelectorAll('#adm-banner-tabs .tab-btn').forEach((btn) => {
+      btn.onclick = () => banners(root, btn.dataset.btab);
+    });
+
+    const openBannerModal = (b = {
+      banner_id: 0,
+      placement: activeTab === 'hero_side' ? 'hero_side' : 'hero_slide',
+      badge_text: '',
+      badge_variant: 'primary',
+      title: '',
+      subtitle: '',
+      image_url: 'assets/images/banners/hero-pc.jpg',
+      overlay_theme: 'dark',
+      cta_primary_text: 'Xem ngay',
+      cta_primary_link: 'san-pham',
+      cta_secondary_text: '',
+      cta_secondary_link: '',
+      sort_order: 1,
+      is_active: 1,
+    }) => {
+      const m = openModal({
+        title: b.banner_id ? `Chỉnh sửa Banner #${b.banner_id}` : 'Thêm Banner / Thẻ gợi ý mới',
+        wide: true,
+        bodyHtml: `
+          <form id="banner-form">
+            <div class="form-grid-3">
+              <div class="field">
+                <label>Vị trí hiển thị</label>
+                <select class="select" name="placement">
+                  <option value="hero_slide" ${b.placement === 'hero_slide' ? 'selected' : ''}>Banner chính (Hero Slider)</option>
+                  <option value="hero_side" ${b.placement === 'hero_side' ? 'selected' : ''}>Thẻ gợi ý cột phải cạnh Banner</option>
+                  <option value="mid_banner" ${b.placement === 'mid_banner' ? 'selected' : ''}>Banner giữa trang (Build PC)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Kiểu nền / Phủ</label>
+                <select class="select" name="overlay_theme">
+                  <option value="dark" ${b.overlay_theme === 'dark' ? 'selected' : ''}>Nền tối (Dark)</option>
+                  <option value="light-side" ${b.overlay_theme === 'light-side' ? 'selected' : ''}>Phủ gradient vừa (Hero Slide 2)</option>
+                  <option value="light" ${b.overlay_theme === 'light' ? 'selected' : ''}>Nền sáng (Thẻ cột phải)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Thứ tự hiển thị</label>
+                <input class="input" type="number" name="sort_order" value="${b.sort_order ?? 1}">
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="field">
+                <label>Nhãn nhỏ / Kicker (VD: Ưu đãi 2026)</label>
+                <input class="input" name="badge_text" value="${esc(b.badge_text || '')}">
+              </div>
+              <div class="field">
+                <label>Màu nhãn (áp dụng thẻ cột phải)</label>
+                <select class="select" name="badge_variant">
+                  <option value="primary" ${b.badge_variant === 'primary' ? 'selected' : ''}>Xanh dương (Primary)</option>
+                  <option value="success" ${b.badge_variant === 'success' ? 'selected' : ''}>Xanh lá (Success)</option>
+                  <option value="warning" ${b.badge_variant === 'warning' ? 'selected' : ''}>Cam (Warning)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field"><label>Tiêu đề chính *</label><input class="input" name="title" value="${esc(b.title || '')}" required></div>
+            <div class="field"><label>Mô tả ngắn</label><textarea class="textarea" name="subtitle" rows="2">${esc(b.subtitle || '')}</textarea></div>
+            <div class="form-grid-2">
+              <div class="field">
+                <label>Đường dẫn ảnh (URL hoặc assets/...)</label>
+                <input class="input" name="image_url" id="banner-img-url" value="${esc(b.image_url || '')}" placeholder="assets/images/banners/hero-pc.jpg">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                  <button type="button" class="btn btn-soft btn-sm" data-preset-img="assets/images/banners/hero-pc.jpg">Ảnh mẫu PC 1</button>
+                  <button type="button" class="btn btn-soft btn-sm" data-preset-img="assets/images/banners/hero-build.jpg">Ảnh mẫu PC 2</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>Hoặc tải ảnh banner từ máy (lưu bền vững MySQL)</label>
+                <input class="input" type="file" id="banner-img-file" accept="image/jpeg,image/png,image/webp,image/gif">
+                <small style="color:var(--muted)">Chọn file ảnh để tự động upload & cập nhật ngay khi lưu.</small>
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="field"><label>Nút CTA 1 (Chữ hiển thị)</label><input class="input" name="cta_primary_text" value="${esc(b.cta_primary_text || '')}"></div>
+              <div class="field"><label>Nút CTA 1 (Đường dẫn đích)</label><input class="input" name="cta_primary_link" value="${esc(b.cta_primary_link || '')}" placeholder="san-pham?category=mainboard"></div>
+            </div>
+            <div class="form-grid-2">
+              <div class="field"><label>Nút CTA 2 (Chữ hiển thị - tùy chọn)</label><input class="input" name="cta_secondary_text" value="${esc(b.cta_secondary_text || '')}"></div>
+              <div class="field"><label>Nút CTA 2 (Đường dẫn đích - tùy chọn)</label><input class="input" name="cta_secondary_link" value="${esc(b.cta_secondary_link || '')}" placeholder="build-pc"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px">
+              <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="is_active" ${b.is_active !== 0 ? 'checked' : ''}> Hiển thị trên trang chủ</label>
+              <button type="submit" class="btn btn-primary">Lưu Banner</button>
+            </div>
+          </form>`,
+      });
+      m.el.querySelectorAll('[data-preset-img]').forEach((pb) => {
+        pb.onclick = () => { m.el.querySelector('#banner-img-url').value = pb.dataset.presetImg; };
+      });
+      m.el.querySelector('#banner-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const body = {
+          placement: fd.get('placement'),
+          overlay_theme: fd.get('overlay_theme'),
+          sort_order: Number(fd.get('sort_order') || 0),
+          badge_text: fd.get('badge_text'),
+          badge_variant: fd.get('badge_variant'),
+          title: fd.get('title'),
+          subtitle: fd.get('subtitle'),
+          image_url: fd.get('image_url'),
+          cta_primary_text: fd.get('cta_primary_text'),
+          cta_primary_link: fd.get('cta_primary_link'),
+          cta_secondary_text: fd.get('cta_secondary_text'),
+          cta_secondary_link: fd.get('cta_secondary_link'),
+          is_active: !!fd.get('is_active'),
+        };
+        try {
+          const saveRes = b.banner_id
+            ? await window.Api.put(`api/admin/banners/${b.banner_id}`, body)
+            : await window.Api.post('api/admin/banners', body);
+          const savedId = b.banner_id || saveRes.data?.banner_id;
+          const fileInp = m.el.querySelector('#banner-img-file');
+          if (savedId && fileInp && fileInp.files && fileInp.files[0]) {
+            const upFd = new FormData();
+            upFd.append('image', fileInp.files[0]);
+            await window.Api.upload(`api/admin/banners/${savedId}/image`, upFd);
+          }
+          closeModal();
+          toast('Đã lưu banner thành công!', 'success');
+          banners(root, body.placement === 'hero_side' ? 'hero_side' : 'hero_slide');
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    };
+
+    root.querySelector('#btn-add-banner').onclick = () => openBannerModal();
+    root.querySelectorAll('[data-ebanner]').forEach((btn) => {
+      btn.onclick = () => {
+        const item = allBanners.find((x) => x.banner_id === Number(btn.dataset.ebanner));
+        if (item) openBannerModal(item);
+      };
+    });
+    root.querySelectorAll('[data-toggle-banner]').forEach((btn) => {
+      btn.onclick = async () => {
+        const item = allBanners.find((x) => x.banner_id === Number(btn.dataset.toggleBanner));
+        if (!item) return;
+        try {
+          await window.Api.put(`api/admin/banners/${item.banner_id}`, { ...item, is_active: item.is_active ? 0 : 1 });
+          toast(item.is_active ? 'Đã ẩn banner.' : 'Đã bật hiển thị banner.', 'success');
+          banners(root, activeTab);
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    });
+    root.querySelectorAll('[data-dbanner]').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!confirm('Xóa vĩnh viễn banner này?')) return;
+        try {
+          await window.Api.del(`api/admin/banners/${btn.dataset.dbanner}`);
+          toast('Đã xóa banner.', 'success');
+          banners(root, activeTab);
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    });
+
+    const addSugForm = root.querySelector('#add-sug-form');
+    if (addSugForm) {
+      addSugForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await window.Api.post('api/admin/suggestions', {
+            product_id: Number(fd.get('product_id')),
+            section_key: fd.get('section_key'),
+            badge_text: fd.get('badge_text'),
+            reason_text: fd.get('reason_text'),
+            sort_order: Number(fd.get('sort_order') || 1),
+            is_active: 1,
+          });
+          toast('Đã thêm sản phẩm vào gợi ý trang chủ!', 'success');
+          banners(root, 'suggestions');
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    }
+
+    root.querySelectorAll('[data-esug]').forEach((btn) => {
+      btn.onclick = () => {
+        const s = suggestions.find((x) => x.suggestion_id === Number(btn.dataset.esug));
+        if (!s) return;
+        const m = openModal({
+          title: `Sửa gợi ý: ${s.product_name}`,
+          bodyHtml: `
+            <form id="sug-edit-form">
+              <div class="form-grid-2">
+                <div class="field">
+                  <label>Vị trí hiển thị</label>
+                  <select class="select" name="section_key">
+                    <option value="featured" ${s.section_key === 'featured' ? 'selected' : ''}>Tab Gợi ý nổi bật</option>
+                    <option value="recommended" ${s.section_key === 'recommended' ? 'selected' : ''}>Mục Gợi ý dành cho bạn</option>
+                  </select>
+                </div>
+                <div class="field"><label>Thứ tự</label><input class="input" type="number" name="sort_order" value="${s.sort_order}"></div>
+              </div>
+              <div class="field"><label>Nhãn gợi ý (trên ảnh)</label><input class="input" name="badge_text" value="${esc(s.badge_text || '')}" maxlength="80"></div>
+              <div class="field"><label>Lý do / Ghi chú ngắn</label><input class="input" name="reason_text" value="${esc(s.reason_text || '')}" maxlength="180"></div>
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="is_active" ${s.is_active ? 'checked' : ''}> Hiển thị</label>
+                <button type="submit" class="btn btn-primary">Lưu thay đổi</button>
+              </div>
+            </form>`,
+        });
+        m.el.querySelector('#sug-edit-form').onsubmit = async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            await window.Api.put(`api/admin/suggestions/${s.suggestion_id}`, {
+              section_key: fd.get('section_key'),
+              sort_order: Number(fd.get('sort_order') || 0),
+              badge_text: fd.get('badge_text'),
+              reason_text: fd.get('reason_text'),
+              is_active: !!fd.get('is_active'),
+            });
+            closeModal();
+            toast('Đã cập nhật gợi ý sản phẩm!', 'success');
+            banners(root, 'suggestions');
+          } catch (err) { toast(err.message, 'error'); }
+        };
+      };
+    });
+
+    root.querySelectorAll('[data-dsug]').forEach((btn) => {
+      btn.onclick = async () => {
+        if (!confirm('Gỡ sản phẩm này khỏi danh sách gợi ý trang chủ?')) return;
+        try {
+          await window.Api.del(`api/admin/suggestions/${btn.dataset.dsug}`);
+          toast('Đã gỡ khỏi gợi ý.', 'success');
+          banners(root, 'suggestions');
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    });
+  }
+
   async function render(root, path) {
     if (adminChatTimer) { clearInterval(adminChatTimer); adminChatTimer = null; }
     if (path === '/admin/products') await products(root);
@@ -790,6 +1174,7 @@ window.AdminPages = (() => {
     else if (path === '/admin/customers') await customers(root);
     else if (path === '/admin/coupons') await coupons(root);
     else if (path === '/admin/rules') await rules(root);
+    else if (path === '/admin/banners') await banners(root);
     else if (path === '/admin/chat') await chat(root);
     else await dashboard(root);
   }

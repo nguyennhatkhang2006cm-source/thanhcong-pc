@@ -11,8 +11,30 @@ window.StorePages = (() => {
       window.Api.get('api/home'),
       window.Api.get('api/coupons').catch(() => ({ data: [] })),
     ]);
-    const { categories = [], featured = [], newest = [], bestsellers = [] } = homeRes.data || {};
+    const { categories = [], featured = [], newest = [], bestsellers = [], recommended = [], banners = {} } = homeRes.data || {};
     const coupons = coupRes.data || [];
+
+    const fallbackSlides = [
+      {
+        badge_text: 'Tin học Thành Công • Chính hãng 100%',
+        title: 'Nâng cấp PC chuẩn xác với gợi ý tương thích tự động',
+        subtitle: 'Hệ thống linh kiện CPU, Mainboard, RAM, VGA, SSD, Nguồn & Case chuẩn hóa thông số.',
+        image_url: 'assets/images/banners/hero-pc.jpg',
+        overlay_theme: 'dark',
+        cta_primary_text: 'Mua sắm linh kiện',
+        cta_primary_link: 'san-pham',
+        cta_secondary_text: 'Build PC theo ngân sách',
+        cta_secondary_link: 'build-pc',
+      },
+    ];
+    const heroSlides = (banners.hero_slides && banners.hero_slides.length) ? banners.hero_slides : fallbackSlides;
+    const heroSides = banners.hero_sides || [];
+    const midBanner = (banners.mid_banners && banners.mid_banners.length) ? banners.mid_banners[0] : {
+      title: 'Chưa biết phối linh kiện sao cho tương thích?',
+      subtitle: 'Chỉ cần nhập ngân sách (VD: 25.000.000₫) và chọn nền tảng Intel LGA1700 / AMD AM4 / AM5. Hệ thống tự động đề xuất bộ 8 linh kiện khớp chuẩn 100% còn hàng trong kho.',
+      cta_primary_text: 'Xây dựng cấu hình ngay',
+      cta_primary_link: 'build-pc',
+    };
 
     const emptyProductsCard = `
       <div class="empty-state" style="grid-column:1 / -1">
@@ -23,58 +45,48 @@ window.StorePages = (() => {
 
     main.innerHTML = `
       <section class="hero-section">
-        <div class="container hero-grid">
+        <div class="container hero-grid" ${heroSides.length ? '' : 'style="grid-template-columns:1fr"'}>
           <div class="hero-carousel" id="hero-carousel">
-            <div class="hero-slide active">
-              <img src="assets/images/banners/hero-pc.jpg" alt="Dàn PC Gaming Thành Công PC">
-              <div class="hero-overlay"></div>
-              <div class="hero-content">
-                <span class="hero-kicker">Tin học Thành Công • Chính hãng 100%</span>
-                <h1>Nâng cấp PC chuẩn xác với gợi ý tương thích tự động</h1>
-                <p>Hệ thống linh kiện CPU, Mainboard, RAM, VGA, SSD, Nguồn & Case chuẩn hóa thông số. Tự động lọc linh kiện lắp vừa, đủ nguồn, còn hàng ngay trên từng sản phẩm.</p>
-                <div class="hero-cta-row">
-                  <a href="san-pham" class="btn btn-primary btn-lg" data-link>Mua sắm linh kiện</a>
-                  <a href="build-pc" class="btn btn-outline btn-lg" data-link style="background:rgba(255,255,255,0.08);color:#fff;border-color:rgba(255,255,255,0.28)">${icons.spark}Build PC theo ngân sách</a>
+            ${heroSlides.map((b, i) => `
+              <div class="hero-slide ${i === 0 ? 'active' : ''}">
+                <img src="${esc(assetUrl(b.image_url || 'assets/images/banners/hero-pc.jpg'))}" alt="${esc(b.title)}">
+                <div class="hero-overlay ${b.overlay_theme === 'light-side' ? 'light-side' : ''}"></div>
+                <div class="hero-content">
+                  ${b.badge_text ? `<span class="hero-kicker">${esc(b.badge_text)}</span>` : ''}
+                  ${i === 0 ? `<h1>${esc(b.title)}</h1>` : `<h2>${esc(b.title)}</h2>`}
+                  ${b.subtitle ? `<p>${esc(b.subtitle)}</p>` : ''}
+                  <div class="hero-cta-row">
+                    ${b.cta_primary_text ? `<a href="${esc(b.cta_primary_link || 'san-pham')}" class="btn btn-primary btn-lg" data-link>${esc(b.cta_primary_text)}</a>` : ''}
+                    ${b.cta_secondary_text ? `<a href="${esc(b.cta_secondary_link || 'build-pc')}" class="btn btn-outline btn-lg" data-link style="background:rgba(255,255,255,0.08);color:#fff;border-color:rgba(255,255,255,0.28)">${esc(b.cta_secondary_text)}</a>` : ''}
+                  </div>
                 </div>
-              </div>
-            </div>
-            <div class="hero-slide">
-              <img src="assets/images/banners/hero-build.jpg" alt="Khuyến mãi build trọn bộ PC">
-              <div class="hero-overlay light-side"></div>
-              <div class="hero-content">
-                <span class="hero-kicker">Ưu đãi mùa mua sắm 2026</span>
-                <h2>Giảm ngay 10% tối đa 1.500.000₫ khi nhập mã THANHCONG10</h2>
-                <p>Áp dụng cho đơn linh kiện từ 5.000.000₫. Miễn phí lắp ráp, kiểm tra tương thích và giao hàng nhanh từ 3.000.000₫ toàn quốc.</p>
-                <div class="hero-cta-row">
-                  <a href="san-pham?category=mainboard" class="btn btn-primary btn-lg" data-link>Thử gợi ý từ Mainboard</a>
-                  <a href="san-pham?sale_only=1" class="btn btn-outline btn-lg" data-link style="background:rgba(255,255,255,0.08);color:#fff;border-color:rgba(255,255,255,0.28)">Xem giá khuyến mãi</a>
-                </div>
-              </div>
-            </div>
-            <div class="hero-dots">
-              <button type="button" class="hero-dot active" data-slide="0" aria-label="Slide 1"></button>
-              <button type="button" class="hero-dot" data-slide="1" aria-label="Slide 2"></button>
-            </div>
+              </div>`).join('')}
+            ${heroSlides.length > 1 ? `
+              <div class="hero-dots">
+                ${heroSlides.map((_, i) => `<button type="button" class="hero-dot ${i === 0 ? 'active' : ''}" data-slide="${i}" aria-label="Slide ${i + 1}"></button>`).join('')}
+              </div>` : ''}
           </div>
+          ${heroSides.length ? `
           <div class="hero-side-stack">
-            <a href="san-pham?category=mainboard" class="side-promo dark" data-link>
-              <div>
-                <span class="badge badge-primary">Gợi ý tương thích</span>
-                <h3>Chọn Mainboard → Tự lọc CPU cùng socket & RAM chuẩn DDR4/DDR5</h3>
-                <p>Kiểm tra tự động CPU, RAM, SSD, Case & Tản nhiệt còn hàng.</p>
-              </div>
-              <span style="color:#60A5FA;font-weight:700;font-size:13.5px">Xem danh mục Mainboard →</span>
-            </a>
-            <a href="san-pham?category=vga" class="side-promo" data-link>
-              <div>
-                <span class="badge badge-success">Kiểm tra nguồn VGA</span>
-                <h3>Chọn VGA → Gợi ý PSU công suất thực đạt chuẩn</h3>
-                <p>Đảm bảo an toàn công suất thực trước khi đặt mua.</p>
-              </div>
-              <span style="color:var(--primary);font-weight:700;font-size:13.5px">Xem danh mục VGA →</span>
-            </a>
-          </div>
+            ${heroSides.map((s) => {
+              const isDark = s.overlay_theme === 'dark';
+              const badgeCls = s.badge_variant === 'success' ? 'badge-success' : (s.badge_variant === 'warning' ? 'badge-warning' : 'badge-primary');
+              return `
+                <a href="${esc(s.cta_primary_link || 'san-pham')}" class="side-promo ${isDark ? 'dark' : ''}" data-link>
+                  <div>
+                    ${s.badge_text ? `<span class="badge ${badgeCls}">${esc(s.badge_text)}</span>` : ''}
+                    <h3>${esc(s.title)}</h3>
+                    ${s.subtitle ? `<p>${esc(s.subtitle)}</p>` : ''}
+                  </div>
+                  ${s.cta_primary_text ? `<span style="color:${isDark ? '#60A5FA' : 'var(--primary)'};font-weight:700;font-size:13.5px">${esc(s.cta_primary_text)}</span>` : ''}
+                </a>`;
+            }).join('')}
+          </div>` : ''}
         </div>
+        ${isAdmin() ? `
+          <div class="container" style="margin-top:10px;display:flex;justify-content:flex-end">
+            <a href="admin/banners" class="btn btn-soft btn-sm" data-link>${icons.spark}Quản lý Banner & Gợi ý sản phẩm</a>
+          </div>` : ''}
       </section>
 
       <div class="container">
@@ -121,9 +133,9 @@ window.StorePages = (() => {
 
         <section class="section">
           <div class="section-head">
-            <div><h2>Linh kiện nổi bật</h2><p>Các mã sản phẩm được khách hàng lựa chọn nhiều nhất tại Thành Công PC</p></div>
+            <div><h2>Linh kiện nổi bật & Gợi ý</h2><p>Các mã sản phẩm được tuyển chọn và gợi ý tại Thành Công PC</p></div>
             <div class="tabs" id="home-prod-tabs">
-              <button type="button" class="tab-btn active" data-tab="featured">Nổi bật</button>
+              <button type="button" class="tab-btn active" data-tab="featured">Gợi ý nổi bật</button>
               <button type="button" class="tab-btn" data-tab="newest">Mới về</button>
               <button type="button" class="tab-btn" data-tab="bestsellers">Bán chạy</button>
             </div>
@@ -131,13 +143,23 @@ window.StorePages = (() => {
           <div class="product-grid" id="home-prod-grid">${featured.length ? featured.map(productCard).join('') : emptyProductsCard}</div>
         </section>
 
+        ${recommended.length ? `
+        <section class="section">
+          <div class="section-head">
+            <div><h2>Gợi ý sản phẩm dành cho bạn</h2><p>Cấu hình & linh kiện được Quản trị viên đề xuất nổi bật theo nhu cầu</p></div>
+            <a href="san-pham" class="btn btn-outline btn-sm" data-link>Xem thêm linh kiện →</a>
+          </div>
+          <div class="product-grid">${recommended.slice(0, 8).map(productCard).join('')}</div>
+        </section>` : ''}
+
+        ${midBanner ? `
         <section class="builder-banner">
           <div>
-            <h2>Chưa biết phối linh kiện sao cho tương thích?</h2>
-            <p>Chỉ cần nhập ngân sách (VD: 25.000.000₫) và chọn nền tảng Intel LGA1700 / AMD AM4 / AM5. Hệ thống tự động đề xuất bộ 8 linh kiện khớp chuẩn 100% còn hàng trong kho.</p>
+            <h2>${esc(midBanner.title)}</h2>
+            ${midBanner.subtitle ? `<p>${esc(midBanner.subtitle)}</p>` : ''}
           </div>
-          <a href="build-pc" class="btn btn-primary btn-lg" data-link>${icons.spark}Xây dựng cấu hình ngay</a>
-        </section>
+          ${midBanner.cta_primary_text ? `<a href="${esc(midBanner.cta_primary_link || 'build-pc')}" class="btn btn-primary btn-lg" data-link>${icons.spark}${esc(midBanner.cta_primary_text)}</a>` : ''}
+        </section>` : ''}
 
         <section class="section">
           <div class="section-head">
@@ -159,10 +181,12 @@ window.StorePages = (() => {
       dots.forEach((d, i) => d.classList.toggle('active', i === idx));
     };
     dots.forEach((d) => { d.onclick = () => setSlide(Number(d.dataset.slide)); });
-    const timer = setInterval(() => {
-      if (!document.getElementById('hero-carousel')) { clearInterval(timer); return; }
-      setSlide((cur + 1) % slides.length);
-    }, 6000);
+    if (slides.length > 1) {
+      const timer = setInterval(() => {
+        if (!document.getElementById('hero-carousel')) { clearInterval(timer); return; }
+        setSlide((cur + 1) % slides.length);
+      }, 6000);
+    }
 
     // Home product tabs
     const mapData = { featured, newest, bestsellers };

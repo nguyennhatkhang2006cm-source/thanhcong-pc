@@ -29,6 +29,7 @@ window.Components = (() => {
     return `
       <article class="product-card">
         <div class="media-badges">
+          ${p.suggestion_badge ? `<span class="badge badge-success">${esc(p.suggestion_badge)}</span>` : ''}
           ${p.discount_percent > 0 ? `<span class="badge badge-danger">-${p.discount_percent}%</span>` : ''}
           ${p.is_new ? `<span class="badge badge-primary">Mới</span>` : ''}
         </div>
@@ -45,6 +46,7 @@ window.Components = (() => {
             <span class="product-sku">${esc(p.sku)}</span>
           </div>
           <a href="san-pham/${encodeURIComponent(p.slug)}" class="product-title" data-link>${esc(p.name)}</a>
+          ${p.suggestion_reason ? `<div class="suggestion-reason-pill">${esc(p.suggestion_reason)}</div>` : ''}
           ${badgeChips ? `<div class="spec-chips">${badgeChips}</div>` : ''}
           <div class="product-rating">
             <span class="stars">${stars(p.rating_avg)}</span>

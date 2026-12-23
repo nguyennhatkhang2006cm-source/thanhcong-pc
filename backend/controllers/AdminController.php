@@ -691,4 +691,225 @@ class AdminController
         Database::getConnection()->prepare("DELETE FROM compatibility_rules WHERE rule_id = ?")->execute([(int)($params['id'] ?? 0)]);
         Response::ok(null, 'Đã xóa quy tắc tương thích.');
     }
+
+    // -----------------------------------------------------------------
+    // 4.8 QUẢN LÝ BANNER TRANG WEB & GỢI Ý SẢN PHẨM TRANG CHỦ
+    // -----------------------------------------------------------------
+    public static function listBanners(): void
+    {
+        Auth::requireAdmin();
+        $pdo = Database::getConnection();
+        $rows = $pdo->query(
+            "SELECT banner_id, placement, badge_text, badge_variant, title, subtitle, image_url,
+                    (image_data IS NOT NULL) AS has_uploaded_image,
+                    overlay_theme, cta_primary_text, cta_primary_link,
+                    cta_secondary_text, cta_secondary_link, sort_order, is_active, created_at, updated_at
+             FROM site_banners
+             ORDER BY FIELD(placement, 'hero_slide', 'hero_side', 'mid_banner'), sort_order ASC, banner_id ASC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as &$r) {
+            $r['banner_id'] = (int)$r['banner_id'];
+            $r['sort_order'] = (int)$r['sort_order'];
+            $r['is_active'] = (int)$r['is_active'];
+            $r['has_uploaded_image'] = (int)$r['has_uploaded_image'];
+        }
+        Response::ok($rows);
+    }
+
+    public static function saveBanner(?array $params = null): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $id = isset($params['id']) ? (int)$params['id'] : 0;
+        $b = Request::jsonBody();
+
+        $placement = (string)($b['placement'] ?? 'hero_slide');
+        if (!in_array($placement, ['hero_slide', 'hero_side', 'mid_banner'], true)) {
+            $placement = 'hero_slide';
+        }
+        $badgeText = trim((string)($b['badge_text'] ?? ''));
+        $badgeVariant = (string)($b['badge_variant'] ?? 'primary');
+        if (!in_array($badgeVariant, ['primary', 'success', 'warning'], true)) {
+            $badgeVariant = 'primary';
+        }
+        $title = trim((string)($b['title'] ?? ''));
+        $subtitle = trim((string)($b['subtitle'] ?? ''));
+        $imageUrl = trim((string)($b['image_url'] ?? ''));
+        $overlayTheme = (string)($b['overlay_theme'] ?? 'dark');
+        if (!in_array($overlayTheme, ['dark', 'light', 'light-side'], true)) {
+            $overlayTheme = 'dark';
+        }
+        $cta1Text = trim((string)($b['cta_primary_text'] ?? ''));
+        $cta1Link = trim((string)($b['cta_primary_link'] ?? ''));
+        $cta2Text = trim((string)($b['cta_secondary_text'] ?? ''));
+        $cta2Link = trim((string)($b['cta_secondary_link'] ?? ''));
+        $sortOrder = (int)($b['sort_order'] ?? 0);
+        $isActive = !isset($b['is_active']) || !empty($b['is_active']) ? 1 : 0;
+
+        if ($title === '') {
+            Response::error('Vui lòng nhập tiêu đề cho banner / thẻ gợi ý.', 422);
+        }
+
+        $pdo = Database::getConnection();
+        $nowVn = date('Y-m-d H:i:s');
+        if ($id > 0) {
+            $chk = $pdo->prepare("SELECT banner_id, image_url FROM site_banners WHERE banner_id = ? LIMIT 1");
+            $chk->execute([$id]);
+            $ex = $chk->fetch(PDO::FETCH_ASSOC);
+            if (!$ex) {
+                Response::error('Không tìm thấy banner.', 404);
+            }
+            $pdo->prepare(
+                "UPDATE site_banners
+                 SET placement = ?, badge_text = ?, badge_variant = ?, title = ?, subtitle = ?, image_url = ?,
+                     overlay_theme = ?, cta_primary_text = ?, cta_primary_link = ?,
+                     cta_secondary_text = ?, cta_secondary_link = ?, sort_order = ?, is_active = ?, updated_at = ?
+                 WHERE banner_id = ?"
+            )->execute([
+                $placement, $badgeText ?: null, $badgeVariant, $title, $subtitle ?: null, $imageUrl ?: null,
+                $overlayTheme, $cta1Text ?: null, $cta1Link ?: null,
+                $cta2Text ?: null, $cta2Link ?: null, $sortOrder, $isActive, $nowVn, $id,
+            ]);
+            Response::ok(['banner_id' => $id], 'Cập nhật banner thành công.');
+        } else {
+            $pdo->prepare(
+                "INSERT INTO site_banners (placement, badge_text, badge_variant, title, subtitle, image_url, overlay_theme,
+                                           cta_primary_text, cta_primary_link, cta_secondary_text, cta_secondary_link,
+                                           sort_order, is_active, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            )->execute([
+                $placement, $badgeText ?: null, $badgeVariant, $title, $subtitle ?: null, $imageUrl ?: null,
+                $overlayTheme, $cta1Text ?: null, $cta1Link ?: null,
+                $cta2Text ?: null, $cta2Link ?: null, $sortOrder, $isActive, $nowVn, $nowVn,
+            ]);
+            $newId = (int)$pdo->lastInsertId();
+            Response::ok(['banner_id' => $newId], 'Thêm banner mới thành công.', 201);
+        }
+    }
+
+    public static function uploadBannerImage(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $bannerId = (int)($params['id'] ?? 0);
+        if ($bannerId <= 0 || empty($_FILES['image'])) {
+            Response::error('Vui lòng chọn file ảnh banner hợp lệ.', 422);
+        }
+        try {
+            $saved = UploadService::saveUploadedBannerImage($bannerId, $_FILES['image']);
+            Response::ok($saved, 'Tải ảnh banner lên thành công (lưu bền vững trong CSDL).', 201);
+        } catch (\Throwable $e) {
+            Response::error($e->getMessage(), 400);
+        }
+    }
+
+    public static function deleteBanner(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        Database::getConnection()->prepare("DELETE FROM site_banners WHERE banner_id = ?")->execute([(int)($params['id'] ?? 0)]);
+        Response::ok(null, 'Đã xóa banner.');
+    }
+
+    public static function listSuggestions(): void
+    {
+        Auth::requireAdmin();
+        $pdo = Database::getConnection();
+        $suggestions = $pdo->query(
+            "SELECT hs.suggestion_id, hs.section_key, hs.product_id, hs.badge_text, hs.reason_text,
+                    hs.sort_order, hs.is_active, hs.created_at,
+                    p.sku, p.name AS product_name, p.price, p.sale_price, p.stock, p.status AS product_status,
+                    c.name AS category_name,
+                    (SELECT pi.image_url FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY pi.is_primary DESC, pi.sort_order ASC LIMIT 1) AS image_url
+             FROM homepage_suggestions hs
+             INNER JOIN products p ON p.product_id = hs.product_id
+             INNER JOIN categories c ON c.category_id = p.category_id
+             ORDER BY FIELD(hs.section_key, 'featured', 'recommended'), hs.sort_order ASC, hs.suggestion_id ASC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($suggestions as &$s) {
+            $s['suggestion_id'] = (int)$s['suggestion_id'];
+            $s['product_id'] = (int)$s['product_id'];
+            $s['price'] = (int)$s['price'];
+            $s['sale_price'] = $s['sale_price'] !== null ? (int)$s['sale_price'] : null;
+            $s['stock'] = (int)$s['stock'];
+            $s['sort_order'] = (int)$s['sort_order'];
+            $s['is_active'] = (int)$s['is_active'];
+        }
+
+        $products = $pdo->query(
+            "SELECT p.product_id, p.sku, p.name, p.price, p.sale_price, p.stock, p.is_featured, p.status,
+                    c.name AS category_name
+             FROM products p
+             INNER JOIN categories c ON c.category_id = p.category_id
+             ORDER BY p.product_id DESC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        Response::ok([
+            'suggestions' => $suggestions,
+            'products'    => $products,
+        ]);
+    }
+
+    public static function saveSuggestion(?array $params = null): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $id = isset($params['id']) ? (int)$params['id'] : 0;
+        $b = Request::jsonBody();
+
+        $sectionKey = ($b['section_key'] ?? 'featured') === 'recommended' ? 'recommended' : 'featured';
+        $productId = (int)($b['product_id'] ?? 0);
+        $badgeText = trim((string)($b['badge_text'] ?? ''));
+        $reasonText = trim((string)($b['reason_text'] ?? ''));
+        $sortOrder = (int)($b['sort_order'] ?? 0);
+        $isActive = !isset($b['is_active']) || !empty($b['is_active']) ? 1 : 0;
+
+        if ($productId <= 0 && $id <= 0) {
+            Response::error('Vui lòng chọn sản phẩm cần gợi ý.', 422);
+        }
+
+        $pdo = Database::getConnection();
+        $nowVn = date('Y-m-d H:i:s');
+        if ($id > 0) {
+            $pdo->prepare(
+                "UPDATE homepage_suggestions
+                 SET section_key = ?, badge_text = ?, reason_text = ?, sort_order = ?, is_active = ?
+                 WHERE suggestion_id = ?"
+            )->execute([$sectionKey, $badgeText ?: null, $reasonText ?: null, $sortOrder, $isActive, $id]);
+            Response::ok(['suggestion_id' => $id], 'Cập nhật gợi ý sản phẩm thành công.');
+        }
+
+        $chkProd = $pdo->prepare("SELECT product_id FROM products WHERE product_id = ? LIMIT 1");
+        $chkProd->execute([$productId]);
+        if (!$chkProd->fetchColumn()) {
+            Response::error('Sản phẩm được chọn không tồn tại.', 404);
+        }
+
+        $pdo->prepare(
+            "INSERT INTO homepage_suggestions (section_key, product_id, badge_text, reason_text, sort_order, is_active, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                badge_text = VALUES(badge_text),
+                reason_text = VALUES(reason_text),
+                sort_order = VALUES(sort_order),
+                is_active = VALUES(is_active)"
+        )->execute([$sectionKey, $productId, $badgeText ?: null, $reasonText ?: null, $sortOrder, $isActive, $nowVn]);
+
+        $newId = (int)$pdo->lastInsertId();
+        if ($newId <= 0) {
+            $getStmt = $pdo->prepare("SELECT suggestion_id FROM homepage_suggestions WHERE section_key = ? AND product_id = ? LIMIT 1");
+            $getStmt->execute([$sectionKey, $productId]);
+            $newId = (int)$getStmt->fetchColumn();
+        }
+        Response::ok(['suggestion_id' => $newId], 'Đã lưu sản phẩm vào danh sách gợi ý trang chủ.', 201);
+    }
+
+    public static function deleteSuggestion(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        Database::getConnection()->prepare("DELETE FROM homepage_suggestions WHERE suggestion_id = ?")->execute([(int)($params['id'] ?? 0)]);
+        Response::ok(null, 'Đã gỡ sản phẩm khỏi danh sách gợi ý.');
+    }
 }

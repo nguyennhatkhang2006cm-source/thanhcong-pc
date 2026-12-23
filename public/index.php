@@ -61,6 +61,7 @@ if (str_starts_with($path, '/api/') || str_starts_with($path, '/media/')) {
 
     // Media (ảnh lưu bền vững trong MySQL BLOB)
     $router->add('GET', '/media/image/{id}', [MediaController::class, 'serveImage']);
+    $router->add('GET', '/media/banner/{id}', [MediaController::class, 'serveBanner']);
 
     // Auth
     $router->add('GET',  '/api/auth/me',              [AuthController::class, 'me']);
@@ -137,6 +138,15 @@ if (str_starts_with($path, '/api/') || str_starts_with($path, '/media/')) {
     $router->add('GET',    '/api/admin/chat/threads',                  [ChatController::class, 'adminThreads']);
     $router->add('GET',    '/api/admin/chat/threads/{customerId}',     [ChatController::class, 'adminMessages']);
     $router->add('POST',   '/api/admin/chat/threads/{customerId}',     [ChatController::class, 'adminSend']);
+    $router->add('GET',    '/api/admin/banners',                       [AdminController::class, 'listBanners']);
+    $router->add('POST',   '/api/admin/banners',                       [AdminController::class, 'saveBanner']);
+    $router->add('PUT',    '/api/admin/banners/{id}',                  [AdminController::class, 'saveBanner']);
+    $router->add('POST',   '/api/admin/banners/{id}/image',            [AdminController::class, 'uploadBannerImage']);
+    $router->add('DELETE', '/api/admin/banners/{id}',                  [AdminController::class, 'deleteBanner']);
+    $router->add('GET',    '/api/admin/suggestions',                   [AdminController::class, 'listSuggestions']);
+    $router->add('POST',   '/api/admin/suggestions',                   [AdminController::class, 'saveSuggestion']);
+    $router->add('PUT',    '/api/admin/suggestions/{id}',              [AdminController::class, 'saveSuggestion']);
+    $router->add('DELETE', '/api/admin/suggestions/{id}',              [AdminController::class, 'deleteSuggestion']);
 
     try {
         if (!$router->dispatch($method, $path)) {

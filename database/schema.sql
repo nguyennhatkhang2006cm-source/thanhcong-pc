@@ -10,6 +10,8 @@ SET time_zone = '+07:00';
 SET FOREIGN_KEY_CHECKS = 0;
 
 -- 1. Roles (Quyền người dùng)
+DROP TABLE IF EXISTS homepage_suggestions;
+DROP TABLE IF EXISTS site_banners;
 DROP TABLE IF EXISTS system_migrations;
 DROP TABLE IF EXISTS chat_messages;
 DROP TABLE IF EXISTS compatibility_rules;
@@ -296,6 +298,44 @@ CREATE TABLE chat_messages (
 CREATE TABLE system_migrations (
     migration_key VARCHAR(120) PRIMARY KEY,
     applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 18. SiteBanners (Quản lý banner trượt trang chủ, thẻ gợi ý cạnh banner & banner giữa trang)
+CREATE TABLE site_banners (
+    banner_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    placement ENUM('hero_slide', 'hero_side', 'mid_banner') NOT NULL DEFAULT 'hero_slide',
+    badge_text VARCHAR(120) NULL,
+    badge_variant ENUM('primary', 'success', 'warning') NOT NULL DEFAULT 'primary',
+    title VARCHAR(255) NOT NULL,
+    subtitle TEXT NULL,
+    image_url VARCHAR(500) NULL,
+    image_data LONGBLOB NULL,
+    mime_type VARCHAR(80) NULL,
+    overlay_theme VARCHAR(30) NOT NULL DEFAULT 'dark',
+    cta_primary_text VARCHAR(120) NULL,
+    cta_primary_link VARCHAR(255) NULL,
+    cta_secondary_text VARCHAR(120) NULL,
+    cta_secondary_link VARCHAR(255) NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_banners_placement (placement, is_active, sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 19. HomepageSuggestions (Quản lý danh sách gợi ý sản phẩm hiển thị trên trang chủ)
+CREATE TABLE homepage_suggestions (
+    suggestion_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    section_key ENUM('featured', 'recommended') NOT NULL DEFAULT 'featured',
+    product_id INT UNSIGNED NOT NULL,
+    badge_text VARCHAR(80) NULL,
+    reason_text VARCHAR(180) NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    is_active TINYINT(1) NOT NULL DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_home_sug_section_product (section_key, product_id),
+    INDEX idx_home_sug_sort (section_key, is_active, sort_order, suggestion_id),
+    CONSTRAINT fk_home_sug_product FOREIGN KEY (product_id) REFERENCES products(product_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;
