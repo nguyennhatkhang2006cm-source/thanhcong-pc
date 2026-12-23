@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: thanhcong-pc
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_KEY
+        generateValue: true
+      - key: AUTO_MIGRATE
+        value: "true"
+      - key: DB_SSL_MODE
+        value: required
+      - key: DATABASE_URL
+        sync: false
+      - key: APP_URL
+        sync: false

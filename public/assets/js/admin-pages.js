@@ -1,0 +1,670 @@
+/* Toàn bộ phân hệ Quản trị viên (Admin 4.1 – 4.7) */
+window.AdminPages = (() => {
+  const { esc, vnd, assetUrl, ORDER_STATUS, PAY_METHOD, PAY_STATUS, formatDateTime, icons, toast, openModal, closeModal } = window.Utils;
+
+  const MENU = [
+    { path: '/admin',            label: 'Thống kê & Doanh thu', icon: icons.chart },
+    { path: '/admin/products',   label: 'Sản phẩm & Thông số',  icon: icons.box },
+    { path: '/admin/categories', label: 'Danh mục linh kiện',   icon: icons.layers },
+    { path: '/admin/orders',     label: 'Quản lý đơn hàng',     icon: icons.orders },
+    { path: '/admin/customers',  label: 'Khách hàng',           icon: icons.users },
+    { path: '/admin/coupons',    label: 'Khuyến mãi / Coupon',  icon: icons.tag },
+    { path: '/admin/rules',      label: 'Quy tắc tương thích',  icon: icons.link },
+  ];
+
+  function layout(activePath, title, bodyHtml, headerExtra = '') {
+    return `
+      <div class="admin-shell">
+        <aside class="admin-sidebar">
+          <div class="admin-brand">
+            <div class="logo-mark" style="width:36px;height:36px;background:#0062E3">TC</div>
+            <div><strong>Thành Công PC</strong><span>Quản trị hệ thống</span></div>
+          </div>
+          ${MENU.map((m) => `<a href="${m.path.slice(1)}" class="admin-nav-btn ${activePath === m.path ? 'active' : ''}" data-link>${m.icon}<span>${esc(m.label)}</span></a>`).join('')}
+          <div class="admin-sidebar-foot">
+            <a href="./" class="admin-nav-btn" data-link>${icons.spark}<span>Xem trang khách hàng</span></a>
+            <button type="button" class="admin-nav-btn" id="admin-logout">${icons.logout}<span>Đăng xuất</span></button>
+          </div>
+        </aside>
+        <main class="admin-main">
+          <div class="admin-topbar">
+            <div>
+              <h1>${esc(title)}</h1>
+              <span style="font-size:13px;color:var(--muted)">Xin chào, <strong>${esc(window.AppState.user?.full_name || 'Admin')}</strong></span>
+            </div>
+            <div>${headerExtra}</div>
+          </div>
+          <div id="admin-content">${bodyHtml}</div>
+        </main>
+      </div>`;
+  }
+
+  function bindAdminShell(root) {
+    const out = root.querySelector('#admin-logout');
+    if (out) {
+      out.onclick = async () => {
+        await window.Api.post('api/auth/logout');
+        window.AppState.user = null;
+        window.AppState.cartCount = 0;
+        toast('Đã đăng xuất.', 'success');
+        window.App.navigate('./');
+      };
+    }
+  }
+
+  function renderRevenueSvg(rows) {
+    if (!rows || !rows.length) {
+      return `<div style="padding:48px;text-align:center;color:var(--muted)">Chưa có dữ liệu doanh thu trong giai đoạn này.</div>`;
+    }
+    const W = 760, H = 260, padL = 78, padR = 20, padT = 24, padB = 40;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const maxVal = Math.max(...rows.map((r) => r.revenue), 1000000);
+    const stepW = plotW / rows.length;
+    const barW = Math.min(48, Math.max(16, stepW * 0.56));
+
+    const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+      const y = padT + plotH - t * plotH;
+      const val = Math.round((maxVal * t) / 1000000 * 10) / 10;
+      return `
+        <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#E2E8F0" stroke-dasharray="${t === 0 ? '' : '4 4'}"/>
+        <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="11" fill="#64748B">${val}tr</text>`;
+    }).join('');
+
+    const bars = rows.map((r, i) => {
+      const bh = (r.revenue / maxVal) * plotH;
+      const x = padL + i * stepW + (stepW - barW) / 2;
+      const y = padT + plotH - bh;
+      return `
+        <g>
+          <rect x="${x}" y="${y}" width="${barW}" height="${Math.max(3, bh)}" rx="6" fill="#0062E3">
+            <title>${esc(r.label)}: ${vnd(r.revenue)} (${r.orders_count} đơn)</title>
+          </rect>
+          <text x="${x + barW / 2}" y="${H - 14}" text-anchor="middle" font-size="11.5" fill="#475569">${esc(r.label)}</text>
+          ${bh > 22 ? `<text x="${x + barW / 2}" y="${y - 6}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#0F172A">${(r.revenue/1e6).toFixed(1)}tr</text>` : ''}
+        </g>`;
+    }).join('');
+
+    return `<svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="Biểu đồ doanh thu">${yTicks}${bars}</svg>`;
+  }
+
+  async function dashboard(root, period = 'month') {
+    const res = await window.Api.get(`api/admin/stats?period=${period}`);
+    const d = res.data;
+    const s = d.summary;
+
+    root.innerHTML = layout('/admin', 'Thống kê & Báo cáo doanh thu', `
+      <div class="kpi-grid">
+        <div class="kpi-card"><span>Tổng doanh thu (trừ hủy)</span><strong style="color:var(--primary)">${vnd(s.total_revenue)}</strong><small>Đã giao: ${vnd(s.delivered_revenue)}</small></div>
+        <div class="kpi-card"><span>Tổng đơn hàng</span><strong>${s.total_orders}</strong><small>${s.pending_orders} đơn đang chờ xác nhận</small></div>
+        <div class="kpi-card"><span>Khách hàng đăng ký</span><strong>${s.total_customers}</strong><small>Tài khoản khách hàng hoạt động</small></div>
+        <div class="kpi-card"><span>Sản phẩm & Tồn kho</span><strong>${s.total_products}</strong><small style="color:var(--warning)">${s.low_stock_count} mã tồn kho ≤ 10</small></div>
+      </div>
+
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px">
+          <h3 style="margin:0">Biểu đồ doanh thu</h3>
+          <div class="tabs" id="chart-period-tabs">
+            <button type="button" class="tab-btn ${period === 'day' ? 'active' : ''}" data-period="day">Theo ngày (14 ngày)</button>
+            <button type="button" class="tab-btn ${period === 'month' ? 'active' : ''}" data-period="month">Theo tháng</button>
+            <button type="button" class="tab-btn ${period === 'year' ? 'active' : ''}" data-period="year">Theo năm</button>
+          </div>
+        </div>
+        ${renderRevenueSvg(d.revenue_chart)}
+      </div>
+
+      <div class="detail-split">
+        <div class="panel table-wrap">
+          <h3>Sản phẩm bán chạy nhất</h3>
+          <table class="data-table">
+            <thead><tr><th>Sản phẩm</th><th>Đã bán</th><th>Tồn</th></tr></thead>
+            <tbody>${d.top_selling.map((p) => `<tr><td><strong>${esc(p.name)}</strong><div style="font-size:11.5px;color:var(--muted)" class="mono">${esc(p.sku)}</div></td><td><strong>${p.sold_count}</strong></td><td>${p.stock}</td></tr>`).join('')}</tbody>
+          </table>
+        </div>
+        <div class="panel table-wrap">
+          <h3>Cảnh báo tồn kho thấp</h3>
+          <table class="data-table">
+            <thead><tr><th>Sản phẩm</th><th>Danh mục</th><th>Tồn</th></tr></thead>
+            <tbody>${d.inventory_watch.map((p) => `<tr><td><strong>${esc(p.name)}</strong></td><td>${esc(p.category_name.split('(')[0].trim())}</td><td><span class="badge ${p.stock === 0 ? 'badge-danger' : (p.stock <= 10 ? 'badge-warning' : 'badge-success')}">${p.stock}</span></td></tr>`).join('')}</tbody>
+          </table>
+        </div>
+      </div>`);
+    bindAdminShell(root);
+    root.querySelectorAll('[data-period]').forEach((b) => { b.onclick = () => dashboard(root, b.dataset.period); });
+  }
+
+  async function products(root) {
+    const [pRes, cRes] = await Promise.all([
+      window.Api.get('api/admin/products'),
+      window.Api.get('api/admin/categories'),
+    ]);
+    const list = pRes.data || [];
+    const cats = cRes.data || [];
+
+    root.innerHTML = layout('/admin/products', 'Quản lý sản phẩm & thông số kỹ thuật', `
+      <div class="panel table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Sản phẩm</th><th>Danh mục</th><th>Giá bán</th><th>Tồn kho</th><th>Thông số</th><th style="text-align:right">Thao tác</th></tr></thead>
+          <tbody>
+            ${list.map((p) => `
+              <tr>
+                <td>
+                  <div class="table-product">
+                    <img src="${esc(assetUrl(p.image_url))}" alt="${esc(p.name)}">
+                    <div>
+                      <strong>${esc(p.name)}</strong>
+                      <div style="font-size:12px;color:var(--muted)" class="mono">${esc(p.sku)} • ${esc(p.brand)}</div>
+                    </div>
+                  </div>
+                </td>
+                <td>${esc(p.category_name.split('(')[0].trim())}</td>
+                <td class="tabular">
+                  <strong>${vnd(p.effective_price)}</strong>
+                  ${p.sale_price ? `<div style="font-size:11.5px;color:var(--muted);text-decoration:line-through">${vnd(p.price)}</div>` : ''}
+                </td>
+                <td><span class="badge ${p.stock <= 0 ? 'badge-danger' : (p.stock <= 5 ? 'badge-warning' : 'badge-success')}">${p.stock}</span></td>
+                <td><span class="badge badge-primary">${p.specs_count || 0} specs</span></td>
+                <td style="text-align:right;white-space:nowrap">
+                  <button type="button" class="btn btn-soft btn-sm" data-edit-prod="${p.product_id}">${icons.edit}Sửa</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-del-prod="${p.product_id}">${icons.trash}</button>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    `, `<button type="button" class="btn btn-primary" id="btn-add-prod">${icons.plus}Thêm sản phẩm</button>`);
+    bindAdminShell(root);
+
+    const openEditor = async (productId = 0) => {
+      let p = { category_id: cats[0]?.category_id || 1, sku: '', name: '', brand: '', origin: 'Chính hãng', warranty_months: 36, price: 0, sale_price: '', stock: 10, short_description: '', description: '', is_featured: 0, is_new: 1, status: 'active', image_url: 'assets/images/products/mb-atx.jpg', specs: [{ spec_key: 'SOCKET', spec_value: 'LGA1700' }], images: [] };
+      if (productId > 0) {
+        const dRes = await window.Api.get(`api/admin/products/${productId}`);
+        p = dRes.data;
+        p.image_url = p.images?.[0]?.image_url || '';
+      }
+
+      const drawSpecRows = (arr) => arr.map((sp, i) => `
+        <div class="specs-editor-row" data-srow="${i}">
+          <input class="input mono sp-key" placeholder="SPEC_KEY (VD: SOCKET)" value="${esc(sp.spec_key)}">
+          <input class="input mono sp-val" placeholder="VALUE (VD: LGA1700)" value="${esc(sp.spec_value)}">
+          <button type="button" class="btn btn-danger btn-sm rm-spec">Xóa</button>
+        </div>`).join('');
+
+      const modal = openModal({
+        title: productId > 0 ? `Sửa sản phẩm: ${p.sku}` : 'Thêm sản phẩm linh kiện mới',
+        large: true,
+        bodyHtml: `
+          <form id="prod-editor-form">
+            <div class="form-grid-3">
+              <div class="field"><label>Danh mục *</label><select class="select" name="category_id">${cats.map((c) => `<option value="${c.category_id}" ${Number(p.category_id) === Number(c.category_id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+              <div class="field"><label>Mã SKU *</label><input class="input mono" name="sku" value="${esc(p.sku)}" required></div>
+              <div class="field"><label>Thương hiệu *</label><input class="input" name="brand" value="${esc(p.brand)}" required></div>
+            </div>
+            <div class="field"><label>Tên sản phẩm *</label><input class="input" name="name" value="${esc(p.name)}" required></div>
+            <div class="form-grid-3">
+              <div class="field"><label>Giá gốc (VNĐ) *</label><input type="number" class="input" name="price" value="${esc(p.price)}" required min="1000"></div>
+              <div class="field"><label>Giá khuyến mãi (VNĐ)</label><input type="number" class="input" name="sale_price" value="${esc(p.sale_price ?? '')}" min="0"></div>
+              <div class="field"><label>Số lượng tồn kho *</label><input type="number" class="input" name="stock" value="${esc(p.stock)}" required min="0"></div>
+            </div>
+            <div class="form-grid-3">
+              <div class="field"><label>Xuất xứ</label><input class="input" name="origin" value="${esc(p.origin || 'Chính hãng')}"></div>
+              <div class="field"><label>Bảo hành (tháng)</label><input type="number" class="input" name="warranty_months" value="${esc(p.warranty_months || 36)}"></div>
+              <div class="field"><label>Trạng thái</label><select class="select" name="status"><option value="active" ${p.status === 'active' ? 'selected' : ''}>Đang bán</option><option value="inactive" ${p.status === 'inactive' ? 'selected' : ''}>Ngừng bán</option></select></div>
+            </div>
+            <div class="field"><label>Đường dẫn ảnh chính (URL hoặc assets/...)</label><input class="input" name="image_url" value="${esc(p.image_url)}"></div>
+            ${productId > 0 ? `
+              <div class="field" style="background:var(--surface-alt);padding:12px;border-radius:10px;border:1px solid var(--border)">
+                <label>Hoặc tải ảnh từ thiết bị (lưu bền vững trong CSDL cloud — không mất khi redeploy)</label>
+                <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                  <input type="file" id="prod-upload-file" accept="image/jpeg,image/png,image/webp,image/gif">
+                  <button type="button" class="btn btn-soft btn-sm" id="btn-upload-img">Tải ảnh lên ngay</button>
+                </div>
+              </div>` : ''}
+            <div class="field"><label>Mô tả ngắn</label><input class="input" name="short_description" value="${esc(p.short_description || '')}"></div>
+            <div class="field"><label>Mô tả chi tiết</label><textarea class="textarea" name="description">${esc(p.description || '')}</textarea></div>
+            <div style="display:flex;gap:20px;margin-bottom:14px">
+              <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="is_featured" ${p.is_featured ? 'checked' : ''}> Nổi bật</label>
+              <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="is_new" ${p.is_new ? 'checked' : ''}> Sản phẩm mới</label>
+            </div>
+            <div class="panel" style="padding:14px;background:var(--surface-alt);margin:0">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+                <strong>Thông số chuẩn hóa (ProductSpecs — phục vụ gợi ý tương thích)</strong>
+                <button type="button" class="btn btn-soft btn-sm" id="btn-add-spec">${icons.plus}Thêm dòng</button>
+              </div>
+              <div id="specs-editor-list">${drawSpecRows(p.specs && p.specs.length ? p.specs : [{ spec_key: '', spec_value: '' }])}</div>
+              <small style="color:var(--muted)">Khóa phổ biến: SOCKET (LGA1700/AM4/AM5), RAM_TYPE (DDR4/DDR5), STORAGE_INTERFACE (NVME_M2/SATA), FORM_FACTOR_TIER (1/2/3), MAX_FORM_FACTOR_TIER (1/2/3), MIN_PSU, WATTAGE, SUPPORTED_SOCKET.</small>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:18px">
+              <button type="button" class="btn btn-outline" id="btn-cancel-prod">Hủy</button>
+              <button type="submit" class="btn btn-primary">Lưu sản phẩm</button>
+            </div>
+          </form>`,
+      });
+
+      const specList = modal.el.querySelector('#specs-editor-list');
+      const bindRm = () => specList.querySelectorAll('.rm-spec').forEach((b) => { b.onclick = () => b.closest('.specs-editor-row').remove(); });
+      bindRm();
+      modal.el.querySelector('#btn-add-spec').onclick = () => {
+        specList.insertAdjacentHTML('beforeend', drawSpecRows([{ spec_key: '', spec_value: '' }]));
+        bindRm();
+      };
+      modal.el.querySelector('#btn-cancel-prod').onclick = modal.close;
+
+      const upBtn = modal.el.querySelector('#btn-upload-img');
+      if (upBtn) {
+        upBtn.onclick = async () => {
+          const fi = modal.el.querySelector('#prod-upload-file');
+          if (!fi.files.length) { toast('Vui lòng chọn file ảnh.', 'error'); return; }
+          const fd = new FormData();
+          fd.append('image', fi.files[0]);
+          fd.append('is_primary', '1');
+          try {
+            const r = await window.Api.upload(`api/admin/products/${productId}/images`, fd);
+            modal.el.querySelector('[name="image_url"]').value = r.data.image_url;
+            toast('Đã tải ảnh bền vững vào CSDL!', 'success');
+          } catch (err) { toast(err.message, 'error'); }
+        };
+      }
+
+      modal.el.querySelector('#prod-editor-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const specs = Array.from(specList.querySelectorAll('.specs-editor-row')).map((r) => ({
+          spec_key: r.querySelector('.sp-key').value.trim(),
+          spec_value: r.querySelector('.sp-val').value.trim(),
+        })).filter((x) => x.spec_key && x.spec_value);
+
+        const payload = {
+          category_id: Number(fd.get('category_id')),
+          sku: fd.get('sku'),
+          name: fd.get('name'),
+          brand: fd.get('brand'),
+          origin: fd.get('origin'),
+          warranty_months: Number(fd.get('warranty_months')),
+          price: Number(fd.get('price')),
+          sale_price: fd.get('sale_price') === '' ? null : Number(fd.get('sale_price')),
+          stock: Number(fd.get('stock')),
+          short_description: fd.get('short_description'),
+          description: fd.get('description'),
+          status: fd.get('status'),
+          image_url: fd.get('image_url'),
+          is_featured: !!fd.get('is_featured'),
+          is_new: !!fd.get('is_new'),
+          specs,
+        };
+        try {
+          if (productId > 0) await window.Api.put(`api/admin/products/${productId}`, payload);
+          else await window.Api.post('api/admin/products', payload);
+          closeModal();
+          toast('Đã lưu sản phẩm thành công!', 'success');
+          products(root);
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    };
+
+    root.querySelector('#btn-add-prod').onclick = () => openEditor(0);
+    root.querySelectorAll('[data-edit-prod]').forEach((b) => { b.onclick = () => openEditor(Number(b.dataset.editProd)); });
+    root.querySelectorAll('[data-del-prod]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm('Xóa (hoặc ngừng kinh doanh nếu đã có trong đơn hàng) sản phẩm này?')) return;
+        try {
+          const r = await window.Api.del(`api/admin/products/${b.dataset.delProd}`);
+          toast(r.message, 'success');
+          products(root);
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    });
+  }
+
+  async function categories(root) {
+    const res = await window.Api.get('api/admin/categories');
+    const list = res.data || [];
+    root.innerHTML = layout('/admin/categories', 'Quản lý danh mục sản phẩm', `
+      <div class="panel table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Thứ tự</th><th>Tên danh mục</th><th>Mã chuẩn</th><th>Số sản phẩm</th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr></thead>
+          <tbody>
+            ${list.map((c) => `
+              <tr>
+                <td>${c.sort_order}</td>
+                <td><strong>${esc(c.name)}</strong><div style="font-size:12px;color:var(--muted)">${esc(c.description || '')}</div></td>
+                <td class="mono">${esc(c.code)}</td>
+                <td>${c.product_count}</td>
+                <td><span class="badge ${Number(c.is_active) ? 'badge-success' : 'badge-neutral'}">${Number(c.is_active) ? 'Hiển thị' : 'Ẩn'}</span></td>
+                <td style="text-align:right;white-space:nowrap">
+                  <button type="button" class="btn btn-soft btn-sm" data-ecat="${c.category_id}">Sửa</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-dcat="${c.category_id}">${icons.trash}</button>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    `, `<button type="button" class="btn btn-primary" id="btn-add-cat">${icons.plus}Thêm danh mục</button>`);
+    bindAdminShell(root);
+
+    const openCat = (c = { category_id: 0, name: '', code: '', description: '', sort_order: 11, is_active: 1 }) => {
+      const m = openModal({
+        title: c.category_id ? 'Sửa danh mục' : 'Thêm danh mục mới',
+        bodyHtml: `
+          <form id="cat-form">
+            <div class="form-grid-2">
+              <div class="field"><label>Tên danh mục *</label><input class="input" name="name" value="${esc(c.name)}" required></div>
+              <div class="field"><label>Mã chuẩn *</label><input class="input mono" name="code" value="${esc(c.code)}" required></div>
+            </div>
+            <div class="field"><label>Mô tả</label><input class="input" name="description" value="${esc(c.description || '')}"></div>
+            <div class="form-grid-2">
+              <div class="field"><label>Thứ tự hiển thị</label><input type="number" class="input" name="sort_order" value="${c.sort_order}"></div>
+              <div class="field"><label>Trạng thái</label><select class="select" name="is_active"><option value="1" ${Number(c.is_active) ? 'selected' : ''}>Hiển thị</option><option value="0" ${!Number(c.is_active) ? 'selected' : ''}>Ẩn</option></select></div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:10px"><button type="submit" class="btn btn-primary">Lưu</button></div>
+          </form>`,
+      });
+      m.el.querySelector('#cat-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const body = { name: fd.get('name'), code: fd.get('code'), description: fd.get('description'), sort_order: Number(fd.get('sort_order')), is_active: Number(fd.get('is_active')) };
+        try {
+          if (c.category_id) await window.Api.put(`api/admin/categories/${c.category_id}`, body);
+          else await window.Api.post('api/admin/categories', body);
+          closeModal();
+          toast('Đã lưu danh mục.', 'success');
+          categories(root);
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    };
+    root.querySelector('#btn-add-cat').onclick = () => openCat();
+    root.querySelectorAll('[data-ecat]').forEach((b) => { b.onclick = () => openCat(list.find((x) => Number(x.category_id) === Number(b.dataset.ecat))); });
+    root.querySelectorAll('[data-dcat]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm('Xóa danh mục này?')) return;
+        try { await window.Api.del(`api/admin/categories/${b.dataset.dcat}`); toast('Đã xóa danh mục.', 'success'); categories(root); }
+        catch (err) { toast(err.message, 'error'); }
+      };
+    });
+  }
+
+  async function orders(root, filterStatus = '') {
+    const res = await window.Api.get(`api/admin/orders${filterStatus ? `?status=${filterStatus}` : ''}`);
+    const list = res.data || [];
+    root.innerHTML = layout('/admin/orders', 'Quản lý đơn hàng', `
+      <div class="tabs" style="margin-bottom:16px">
+        ${[['','Tất cả'],['pending','Chờ xác nhận'],['confirmed','Đã xác nhận'],['shipping','Đang giao'],['delivered','Giao thành công'],['cancelled','Đã hủy']].map(([k,l]) =>
+          `<button type="button" class="tab-btn ${filterStatus === k ? 'active' : ''}" data-ost="${k}">${l}</button>`).join('')}
+      </div>
+      <div class="panel table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Ngày đặt</th><th>Tổng tiền</th><th>Thanh toán</th><th>Trạng thái</th><th style="text-align:right">Cập nhật</th></tr></thead>
+          <tbody>
+            ${list.map((o) => {
+              const st = ORDER_STATUS[o.status] || { label: o.status, cls: 'badge-neutral' };
+              const ps = PAY_STATUS[o.payment_status] || { label: '—', cls: 'badge-neutral' };
+              return `
+                <tr>
+                  <td class="mono"><strong>${esc(o.order_code)}</strong></td>
+                  <td><strong>${esc(o.customer_name)}</strong><div style="font-size:12px;color:var(--muted)">${esc(o.customer_phone)}</div></td>
+                  <td>${esc(formatDateTime(o.created_at))}</td>
+                  <td class="tabular"><strong>${vnd(o.total_amount)}</strong></td>
+                  <td><span class="badge ${ps.cls}">${esc(ps.label)}</span></td>
+                  <td><span class="badge ${st.cls}">${esc(st.label)}</span></td>
+                  <td style="text-align:right;white-space:nowrap">
+                    <button type="button" class="btn btn-soft btn-sm" data-aord="${o.order_id}">Chi tiết / Xử lý</button>
+                  </td>
+                </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>`);
+    bindAdminShell(root);
+    root.querySelectorAll('[data-ost]').forEach((b) => { b.onclick = () => orders(root, b.dataset.ost); });
+    root.querySelectorAll('[data-aord]').forEach((b) => {
+      b.onclick = async () => {
+        const dRes = await window.Api.get(`api/admin/orders/${b.dataset.aord}`);
+        const o = dRes.data;
+        const m = openModal({
+          title: `Xử lý đơn hàng ${o.order_code}`,
+          large: true,
+          bodyHtml: `
+            <div class="info-kv-grid" style="margin-bottom:16px">
+              <div class="info-kv"><span>Khách hàng</span><strong>${esc(o.customer_name)} (${esc(o.customer_phone)})</strong></div>
+              <div class="info-kv"><span>Email</span><strong>${esc(o.user_email || '—')}</strong></div>
+              <div class="info-kv"><span>Địa chỉ giao</span><strong>${esc(o.shipping_address)}</strong></div>
+              <div class="info-kv"><span>Thanh toán</span><strong>${esc(PAY_METHOD[o.payment_method] || o.payment_method)} • ${esc(PAY_STATUS[o.payment_status]?.label || '')}</strong></div>
+            </div>
+            <table class="data-table" style="margin-bottom:16px">
+              <thead><tr><th>Sản phẩm</th><th>SL</th><th style="text-align:right">Thành tiền</th></tr></thead>
+              <tbody>${o.items.map((it) => `<tr><td>${esc(it.product_name)} <span class="mono" style="color:var(--muted)">(${esc(it.product_sku)})</span></td><td>${it.quantity}</td><td style="text-align:right" class="tabular">${vnd(it.line_total)}</td></tr>`).join('')}</tbody>
+            </table>
+            <div style="text-align:right;font-size:17px;margin-bottom:18px">Tổng cộng: <strong class="tabular" style="color:var(--primary)">${vnd(o.total_amount)}</strong></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+              ${o.status === 'pending' ? `<button type="button" class="btn btn-primary" data-setst="confirmed">Xác nhận đơn</button>` : ''}
+              ${o.status === 'confirmed' ? `<button type="button" class="btn btn-primary" data-setst="shipping">Chuyển sang Đang giao</button>` : ''}
+              ${(o.status === 'shipping' || o.status === 'confirmed') ? `<button type="button" class="btn btn-success" data-setst="delivered">Xác nhận giao thành công</button>` : ''}
+              ${o.status !== 'delivered' && o.status !== 'cancelled' ? `<button type="button" class="btn btn-danger" data-setst="cancelled">Hủy đơn hàng</button>` : ''}
+            </div>`,
+        });
+        m.el.querySelectorAll('[data-setst]').forEach((sb) => {
+          sb.onclick = async () => {
+            try {
+              await window.Api.put(`api/admin/orders/${o.order_id}/status`, { status: sb.dataset.setst });
+              closeModal();
+              toast('Đã cập nhật trạng thái đơn hàng.', 'success');
+              orders(root, filterStatus);
+            } catch (err) { toast(err.message, 'error'); }
+          };
+        });
+      };
+    });
+  }
+
+  async function customers(root) {
+    const res = await window.Api.get('api/admin/customers');
+    const list = res.data || [];
+    root.innerHTML = layout('/admin/customers', 'Quản lý khách hàng', `
+      <div class="panel table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Khách hàng</th><th>Điện thoại</th><th>Số đơn</th><th>Tổng chi tiêu</th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr></thead>
+          <tbody>
+            ${list.map((u) => `
+              <tr>
+                <td><strong>${esc(u.full_name)}</strong><div style="font-size:12px;color:var(--muted)">${esc(u.email)}</div></td>
+                <td>${esc(u.phone || '—')}</td>
+                <td>${u.orders_count}</td>
+                <td class="tabular"><strong>${vnd(u.total_spent)}</strong></td>
+                <td><span class="badge ${u.is_locked ? 'badge-danger' : 'badge-success'}">${u.is_locked ? 'Đã khóa' : 'Hoạt động'}</span></td>
+                <td style="text-align:right;white-space:nowrap">
+                  <button type="button" class="btn btn-soft btn-sm" data-chist="${u.user_id}" data-cname="${esc(u.full_name)}">Lịch sử mua</button>
+                  <button type="button" class="btn ${u.is_locked ? 'btn-success' : 'btn-danger'} btn-sm" data-clock="${u.user_id}" data-val="${u.is_locked ? 0 : 1}">${u.is_locked ? 'Mở khóa' : 'Khóa'}</button>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>`);
+    bindAdminShell(root);
+    root.querySelectorAll('[data-clock]').forEach((b) => {
+      b.onclick = async () => {
+        await window.Api.put(`api/admin/customers/${b.dataset.clock}`, { is_locked: Number(b.dataset.val) });
+        toast('Đã cập nhật trạng thái tài khoản.', 'success');
+        customers(root);
+      };
+    });
+    root.querySelectorAll('[data-chist]').forEach((b) => {
+      b.onclick = async () => {
+        const hRes = await window.Api.get(`api/admin/customers/${b.dataset.chist}/orders`);
+        const ords = hRes.data || [];
+        openModal({
+          title: `Lịch sử mua hàng: ${b.dataset.cname}`,
+          bodyHtml: ords.length
+            ? `<table class="data-table"><thead><tr><th>Mã đơn</th><th>Ngày</th><th>Tổng tiền</th><th>Trạng thái</th></tr></thead><tbody>${ords.map((o) => `<tr><td class="mono">${esc(o.order_code)}</td><td>${esc(formatDateTime(o.created_at))}</td><td class="tabular">${vnd(o.total_amount)}</td><td><span class="badge ${ORDER_STATUS[o.status]?.cls || 'badge-neutral'}">${esc(ORDER_STATUS[o.status]?.label || o.status)}</span></td></tr>`).join('')}</tbody></table>`
+            : `<p style="color:var(--muted)">Khách hàng chưa phát sinh đơn hàng nào.</p>`,
+        });
+      };
+    });
+  }
+
+  async function coupons(root) {
+    const res = await window.Api.get('api/admin/coupons');
+    const list = res.data || [];
+    root.innerHTML = layout('/admin/coupons', 'Quản lý mã giảm giá (Khuyến mãi)', `
+      <div class="panel table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Mã</th><th>Mô tả</th><th>Mức giảm</th><th>Đơn tối thiểu</th><th>Đã dùng</th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr></thead>
+          <tbody>
+            ${list.map((c) => `
+              <tr>
+                <td class="mono"><strong style="color:var(--primary)">${esc(c.code)}</strong></td>
+                <td>${esc(c.description || '')}<div style="font-size:11.5px;color:var(--muted)">${esc(formatDateTime(c.start_at))} → ${esc(formatDateTime(c.end_at))}</div></td>
+                <td class="tabular"><strong>${c.discount_type === 'percent' ? `${c.discount_value}%` : vnd(c.discount_value)}</strong>${c.max_discount ? `<div style="font-size:11px;color:var(--muted)">Tối đa ${vnd(c.max_discount)}</div>` : ''}</td>
+                <td class="tabular">${vnd(c.min_order_amount)}</td>
+                <td>${c.used_count}/${c.usage_limit ?? '∞'}</td>
+                <td><span class="badge ${Number(c.is_active) ? 'badge-success' : 'badge-neutral'}">${Number(c.is_active) ? 'Hoạt động' : 'Tắt'}</span></td>
+                <td style="text-align:right;white-space:nowrap">
+                  <button type="button" class="btn btn-soft btn-sm" data-ecp="${c.coupon_id}">Sửa</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-dcp="${c.coupon_id}">${icons.trash}</button>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    `, `<button type="button" class="btn btn-primary" id="btn-add-cp">${icons.plus}Tạo mã giảm giá</button>`);
+    bindAdminShell(root);
+
+    const openCp = (c = { coupon_id: 0, code: '', description: '', discount_type: 'fixed', discount_value: 200000, max_discount: '', min_order_amount: 2000000, usage_limit: 50, start_at: '2026-01-01 00:00:00', end_at: '2028-12-31 23:59:59', is_active: 1 }) => {
+      const m = openModal({
+        title: c.coupon_id ? `Sửa mã ${c.code}` : 'Tạo mã giảm giá mới',
+        bodyHtml: `
+          <form id="cp-form">
+            <div class="form-grid-2">
+              <div class="field"><label>Mã coupon *</label><input class="input mono" name="code" value="${esc(c.code)}" required></div>
+              <div class="field"><label>Loại giảm</label><select class="select" name="discount_type"><option value="fixed" ${c.discount_type === 'fixed' ? 'selected' : ''}>Số tiền cố định (VNĐ)</option><option value="percent" ${c.discount_type === 'percent' ? 'selected' : ''}>Phần trăm (%)</option></select></div>
+            </div>
+            <div class="field"><label>Mô tả chương trình</label><input class="input" name="description" value="${esc(c.description || '')}"></div>
+            <div class="form-grid-3">
+              <div class="field"><label>Giá trị giảm *</label><input type="number" class="input" name="discount_value" value="${c.discount_value}" required></div>
+              <div class="field"><label>Giảm tối đa (nếu %)</label><input type="number" class="input" name="max_discount" value="${esc(c.max_discount ?? '')}"></div>
+              <div class="field"><label>Đơn tối thiểu</label><input type="number" class="input" name="min_order_amount" value="${c.min_order_amount}"></div>
+            </div>
+            <div class="form-grid-3">
+              <div class="field"><label>Giới hạn lượt</label><input type="number" class="input" name="usage_limit" value="${esc(c.usage_limit ?? '')}"></div>
+              <div class="field"><label>Bắt đầu</label><input class="input" name="start_at" value="${esc(String(c.start_at).slice(0,19))}"></div>
+              <div class="field"><label>Kết thúc</label><input class="input" name="end_at" value="${esc(String(c.end_at).slice(0,19))}"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" name="is_active" ${Number(c.is_active) ? 'checked' : ''}> Kích hoạt ngay</label>
+              <button type="submit" class="btn btn-primary">Lưu mã giảm giá</button>
+            </div>
+          </form>`,
+      });
+      m.el.querySelector('#cp-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const body = { code: fd.get('code'), description: fd.get('description'), discount_type: fd.get('discount_type'), discount_value: Number(fd.get('discount_value')), max_discount: fd.get('max_discount') || null, min_order_amount: Number(fd.get('min_order_amount')), usage_limit: fd.get('usage_limit') || null, start_at: fd.get('start_at'), end_at: fd.get('end_at'), is_active: !!fd.get('is_active') };
+        try {
+          if (c.coupon_id) await window.Api.put(`api/admin/coupons/${c.coupon_id}`, body);
+          else await window.Api.post('api/admin/coupons', body);
+          closeModal();
+          toast('Đã lưu mã giảm giá.', 'success');
+          coupons(root);
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    };
+    root.querySelector('#btn-add-cp').onclick = () => openCp();
+    root.querySelectorAll('[data-ecp]').forEach((b) => { b.onclick = () => openCp(list.find((x) => Number(x.coupon_id) === Number(b.dataset.ecp))); });
+    root.querySelectorAll('[data-dcp]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm('Xóa mã giảm giá này?')) return;
+        await window.Api.del(`api/admin/coupons/${b.dataset.dcp}`);
+        toast('Đã xóa mã.', 'success');
+        coupons(root);
+      };
+    });
+  }
+
+  async function rules(root) {
+    const [rRes, cRes] = await Promise.all([
+      window.Api.get('api/admin/compatibility-rules'),
+      window.Api.get('api/admin/categories'),
+    ]);
+    const list = rRes.data || [];
+    const cats = cRes.data || [];
+
+    root.innerHTML = layout('/admin/rules', 'Quản lý quy tắc tương thích linh kiện', `
+      <div class="panel" style="background:var(--primary-soft);border-color:var(--primary-soft-border);margin-bottom:18px">
+        <p style="margin:0;color:var(--obsidian);font-size:13.5px"><strong>Cơ chế động:</strong> Khu vực <em>"Linh kiện tương thích gợi ý"</em> trên trang chi tiết sản phẩm đọc trực tiếp từ bảng <code>compatibility_rules</code> dưới đây. Thay đổi tại đây có hiệu lực ngay lập tức!</p>
+      </div>
+      <div class="panel table-wrap">
+        <table class="data-table">
+          <thead><tr><th>ID</th><th>Danh mục nguồn</th><th>Khóa thông số nguồn</th><th>Phép so khớp</th><th>Danh mục đích</th><th>Khóa thông số đích</th><th style="text-align:right">Thao tác</th></tr></thead>
+          <tbody>
+            ${list.map((r) => `
+              <tr>
+                <td class="mono">#${r.rule_id}</td>
+                <td><strong>${esc(r.source_category_name)}</strong></td>
+                <td class="mono">${esc(r.source_spec_key)}</td>
+                <td><span class="badge ${r.match_type === '>=' ? 'badge-warning' : 'badge-success'} mono">${r.match_type === '>=' ? 'đích ≥ nguồn' : 'bằng (=)'}</span></td>
+                <td><strong>${esc(r.target_category_name)}</strong></td>
+                <td class="mono">${esc(r.target_spec_key)}</td>
+                <td style="text-align:right;white-space:nowrap">
+                  <button type="button" class="btn btn-soft btn-sm" data-erule="${r.rule_id}">Sửa</button>
+                  <button type="button" class="btn btn-danger btn-sm" data-drule="${r.rule_id}">${icons.trash}</button>
+                </td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    `, `<button type="button" class="btn btn-primary" id="btn-add-rule">${icons.plus}Thêm quy tắc</button>`);
+    bindAdminShell(root);
+
+    const openRule = (r = { rule_id: 0, source_category_id: 2, source_spec_key: 'SOCKET', target_category_id: 1, target_spec_key: 'SOCKET', match_type: '=' }) => {
+      const m = openModal({
+        title: r.rule_id ? `Sửa quy tắc #${r.rule_id}` : 'Thêm quy tắc tương thích mới',
+        bodyHtml: `
+          <form id="rule-form">
+            <div class="form-grid-2">
+              <div class="field"><label>Danh mục nguồn</label><select class="select" name="source_category_id">${cats.map((c) => `<option value="${c.category_id}" ${Number(r.source_category_id) === Number(c.category_id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+              <div class="field"><label>Khóa thông số nguồn *</label><input class="input mono" name="source_spec_key" value="${esc(r.source_spec_key)}" required></div>
+            </div>
+            <div class="field"><label>Kiểu so khớp</label><select class="select" name="match_type"><option value="=" ${r.match_type === '=' ? 'selected' : ''}>= (Khớp chính xác chuỗi chuẩn hóa, VD: LGA1700, DDR5)</option><option value=">=" ${r.match_type === '>=' ? 'selected' : ''}>&gt;= (Giá trị đích &gt;= giá trị nguồn, VD: WATTAGE &gt;= MIN_PSU)</option></select></div>
+            <div class="form-grid-2">
+              <div class="field"><label>Danh mục đích</label><select class="select" name="target_category_id">${cats.map((c) => `<option value="${c.category_id}" ${Number(r.target_category_id) === Number(c.category_id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+              <div class="field"><label>Khóa thông số đích *</label><input class="input mono" name="target_spec_key" value="${esc(r.target_spec_key)}" required></div>
+            </div>
+            <div style="display:flex;justify-content:flex-end"><button type="submit" class="btn btn-primary">Lưu quy tắc</button></div>
+          </form>`,
+      });
+      m.el.querySelector('#rule-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const body = { source_category_id: Number(fd.get('source_category_id')), source_spec_key: fd.get('source_spec_key'), target_category_id: Number(fd.get('target_category_id')), target_spec_key: fd.get('target_spec_key'), match_type: fd.get('match_type') };
+        try {
+          if (r.rule_id) await window.Api.put(`api/admin/compatibility-rules/${r.rule_id}`, body);
+          else await window.Api.post('api/admin/compatibility-rules', body);
+          closeModal();
+          toast('Đã lưu quy tắc tương thích!', 'success');
+          rules(root);
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    };
+    root.querySelector('#btn-add-rule').onclick = () => openRule();
+    root.querySelectorAll('[data-erule]').forEach((b) => { b.onclick = () => openRule(list.find((x) => Number(x.rule_id) === Number(b.dataset.erule))); });
+    root.querySelectorAll('[data-drule]').forEach((b) => {
+      b.onclick = async () => {
+        if (!confirm('Xóa quy tắc tương thích này?')) return;
+        await window.Api.del(`api/admin/compatibility-rules/${b.dataset.drule}`);
+        toast('Đã xóa quy tắc.', 'success');
+        rules(root);
+      };
+    });
+  }
+
+  async function render(root, path) {
+    if (path === '/admin/products') await products(root);
+    else if (path === '/admin/categories') await categories(root);
+    else if (path === '/admin/orders') await orders(root);
+    else if (path === '/admin/customers') await customers(root);
+    else if (path === '/admin/coupons') await coupons(root);
+    else if (path === '/admin/rules') await rules(root);
+    else await dashboard(root);
+  }
+
+  return { render };
+})();

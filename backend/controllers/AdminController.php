@@ -1,0 +1,665 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Core\Auth;
+use App\Core\Database;
+use App\Core\Request;
+use App\Core\Response;
+use App\Core\Security;
+use App\Services\OrderService;
+use App\Services\UploadService;
+use PDO;
+
+class AdminController
+{
+    // -----------------------------------------------------------------
+    // 4.6 THỐNG KÊ & BÁO CÁO DOANH THU
+    // -----------------------------------------------------------------
+    public static function stats(): void
+    {
+        Auth::requireAdmin();
+        $pdo = Database::getConnection();
+        $period = (string)($_GET['period'] ?? 'month'); // day | month | year
+
+        $totalRevenue = (int)$pdo->query(
+            "SELECT COALESCE(SUM(total_amount),0) FROM orders WHERE status <> 'cancelled'"
+        )->fetchColumn();
+        $deliveredRevenue = (int)$pdo->query(
+            "SELECT COALESCE(SUM(total_amount),0) FROM orders WHERE status = 'delivered'"
+        )->fetchColumn();
+        $totalOrders = (int)$pdo->query("SELECT COUNT(*) FROM orders")->fetchColumn();
+        $pendingOrders = (int)$pdo->query("SELECT COUNT(*) FROM orders WHERE status = 'pending'")->fetchColumn();
+        $totalCustomers = (int)$pdo->query(
+            "SELECT COUNT(*) FROM users u INNER JOIN roles r ON r.role_id = u.role_id WHERE r.role_name = 'customer'"
+        )->fetchColumn();
+        $totalProducts = (int)$pdo->query("SELECT COUNT(*) FROM products")->fetchColumn();
+        $lowStockCount = (int)$pdo->query("SELECT COUNT(*) FROM products WHERE stock <= 10")->fetchColumn();
+
+        if ($period === 'day') {
+            $chartStmt = $pdo->query(
+                "SELECT DATE_FORMAT(created_at, '%d/%m') AS label,
+                        DATE(created_at) AS sort_key,
+                        COUNT(*) AS orders_count,
+                        COALESCE(SUM(total_amount),0) AS revenue
+                 FROM orders
+                 WHERE status <> 'cancelled' AND created_at >= DATE_SUB(CURDATE(), INTERVAL 14 DAY)
+                 GROUP BY DATE(created_at), DATE_FORMAT(created_at, '%d/%m')
+                 ORDER BY sort_key ASC"
+            );
+        } elseif ($period === 'year') {
+            $chartStmt = $pdo->query(
+                "SELECT CAST(YEAR(created_at) AS CHAR) AS label,
+                        YEAR(created_at) AS sort_key,
+                        COUNT(*) AS orders_count,
+                        COALESCE(SUM(total_amount),0) AS revenue
+                 FROM orders
+                 WHERE status <> 'cancelled'
+                 GROUP BY YEAR(created_at)
+                 ORDER BY sort_key ASC"
+            );
+        } else {
+            $chartStmt = $pdo->query(
+                "SELECT DATE_FORMAT(created_at, '%m/%Y') AS label,
+                        DATE_FORMAT(created_at, '%Y-%m') AS sort_key,
+                        COUNT(*) AS orders_count,
+                        COALESCE(SUM(total_amount),0) AS revenue
+                 FROM orders
+                 WHERE status <> 'cancelled'
+                 GROUP BY DATE_FORMAT(created_at, '%Y-%m'), DATE_FORMAT(created_at, '%m/%Y')
+                 ORDER BY sort_key ASC
+                 LIMIT 12"
+            );
+        }
+        $chart = array_map(static function ($r) {
+            return [
+                'label'        => (string)$r['label'],
+                'orders_count' => (int)$r['orders_count'],
+                'revenue'      => (int)$r['revenue'],
+            ];
+        }, $chartStmt->fetchAll(PDO::FETCH_ASSOC));
+
+        $topSelling = $pdo->query(
+            "SELECT p.product_id, p.sku, p.name, p.brand, p.stock, p.sold_count,
+                    COALESCE(p.sale_price, p.price) AS effective_price,
+                    c.name AS category_name
+             FROM products p
+             INNER JOIN categories c ON c.category_id = p.category_id
+             ORDER BY p.sold_count DESC
+             LIMIT 8"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $inventory = $pdo->query(
+            "SELECT p.product_id, p.sku, p.name, p.stock, p.status, c.name AS category_name
+             FROM products p
+             INNER JOIN categories c ON c.category_id = p.category_id
+             ORDER BY p.stock ASC
+             LIMIT 10"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $statusBreakdown = $pdo->query(
+            "SELECT status, COUNT(*) AS cnt FROM orders GROUP BY status"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        Response::ok([
+            'summary' => [
+                'total_revenue'     => $totalRevenue,
+                'delivered_revenue' => $deliveredRevenue,
+                'total_orders'      => $totalOrders,
+                'pending_orders'    => $pendingOrders,
+                'total_customers'   => $totalCustomers,
+                'total_products'    => $totalProducts,
+                'low_stock_count'   => $lowStockCount,
+            ],
+            'period'           => $period,
+            'revenue_chart'    => $chart,
+            'status_breakdown' => $statusBreakdown,
+            'top_selling'      => $topSelling,
+            'inventory_watch'  => $inventory,
+        ]);
+    }
+
+    // -----------------------------------------------------------------
+    // 4.1 QUẢN LÝ SẢN PHẨM + THÔNG SỐ CHUẨN HÓA + ẢNH
+    // -----------------------------------------------------------------
+    public static function listProducts(): void
+    {
+        Auth::requireAdmin();
+        $pdo = Database::getConnection();
+        $q = trim((string)($_GET['q'] ?? ''));
+        $catId = isset($_GET['category_id']) && $_GET['category_id'] !== '' ? (int)$_GET['category_id'] : 0;
+
+        $where = ['1=1'];
+        $params = [];
+        if ($q !== '') {
+            $where[] = "(p.name LIKE ? OR p.sku LIKE ? OR p.brand LIKE ?)";
+            $like = "%{$q}%";
+            array_push($params, $like, $like, $like);
+        }
+        if ($catId > 0) {
+            $where[] = "p.category_id = ?";
+            $params[] = $catId;
+        }
+        $sql = "SELECT p.*, c.name AS category_name,
+                       (SELECT pi.image_url FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY pi.is_primary DESC, pi.sort_order ASC LIMIT 1) AS image_url,
+                       (SELECT COUNT(*) FROM product_specs ps WHERE ps.product_id = p.product_id) AS specs_count
+                FROM products p
+                INNER JOIN categories c ON c.category_id = p.category_id
+                WHERE " . implode(' AND ', $where) . "
+                ORDER BY p.product_id DESC";
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+        $items = array_map([ProductController::class, 'formatProductRow'], $stmt->fetchAll(PDO::FETCH_ASSOC));
+        Response::ok($items);
+    }
+
+    public static function getProduct(array $params): void
+    {
+        Auth::requireAdmin();
+        $id = (int)($params['id'] ?? 0);
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare("SELECT * FROM products WHERE product_id = ? LIMIT 1");
+        $stmt->execute([$id]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row) {
+            Response::error('Không tìm thấy sản phẩm.', 404);
+        }
+        $product = ProductController::formatProductRow($row);
+        $imgs = $pdo->prepare("SELECT image_id, image_url, alt_text, is_primary, sort_order FROM product_images WHERE product_id = ? ORDER BY is_primary DESC, sort_order ASC");
+        $imgs->execute([$id]);
+        $product['images'] = $imgs->fetchAll(PDO::FETCH_ASSOC);
+        $sps = $pdo->prepare("SELECT spec_id, spec_key, spec_value FROM product_specs WHERE product_id = ? ORDER BY spec_id ASC");
+        $sps->execute([$id]);
+        $product['specs'] = $sps->fetchAll(PDO::FETCH_ASSOC);
+        Response::ok($product);
+    }
+
+    private static function syncSpecs(PDO $pdo, int $productId, array $specs): void
+    {
+        $pdo->prepare("DELETE FROM product_specs WHERE product_id = ?")->execute([$productId]);
+        $ins = $pdo->prepare("INSERT IGNORE INTO product_specs (product_id, spec_key, spec_value) VALUES (?, ?, ?)");
+        foreach ($specs as $sp) {
+            $k = Security::normalizeSpec((string)($sp['spec_key'] ?? ''));
+            $v = Security::normalizeSpec((string)($sp['spec_value'] ?? ''));
+            if ($k !== '' && $v !== '') {
+                $ins->execute([$productId, $k, $v]);
+            }
+        }
+    }
+
+    public static function saveProduct(?array $params = null): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $pdo = Database::getConnection();
+        $id = isset($params['id']) ? (int)$params['id'] : 0;
+        $b = Request::jsonBody();
+
+        $catId = (int)($b['category_id'] ?? 0);
+        $sku = strtoupper(trim((string)($b['sku'] ?? '')));
+        $name = trim((string)($b['name'] ?? ''));
+        $brand = trim((string)($b['brand'] ?? ''));
+        $origin = trim((string)($b['origin'] ?? 'Chính hãng'));
+        $warranty = max(0, (int)($b['warranty_months'] ?? 36));
+        $price = max(0, (int)($b['price'] ?? 0));
+        $salePrice = isset($b['sale_price']) && $b['sale_price'] !== '' && $b['sale_price'] !== null ? (int)$b['sale_price'] : null;
+        $stock = max(0, (int)($b['stock'] ?? 0));
+        $shortDesc = trim((string)($b['short_description'] ?? ''));
+        $desc = trim((string)($b['description'] ?? ''));
+        $isFeatured = !empty($b['is_featured']) ? 1 : 0;
+        $isNew = !empty($b['is_new']) ? 1 : 0;
+        $status = in_array(($b['status'] ?? 'active'), ['active', 'inactive'], true) ? (string)$b['status'] : 'active';
+        $imageUrl = trim((string)($b['image_url'] ?? ''));
+
+        if ($catId <= 0 || $sku === '' || $name === '' || $brand === '' || $price <= 0) {
+            Response::error('Vui lòng nhập đầy đủ danh mục, mã SKU, tên sản phẩm, thương hiệu và giá bán.', 422);
+        }
+        if ($salePrice !== null && ($salePrice < 0 || $salePrice >= $price)) {
+            Response::error('Giá khuyến mãi phải nhỏ hơn giá gốc.', 422);
+        }
+
+        $slug = Security::slugify($name);
+        // Đảm bảo slug duy nhất
+        $slugChk = $pdo->prepare("SELECT product_id FROM products WHERE slug = ? AND product_id <> ? LIMIT 1");
+        $slugChk->execute([$slug, $id]);
+        if ($slugChk->fetchColumn()) {
+            $slug .= '-' . strtolower($sku);
+        }
+
+        try {
+            $pdo->beginTransaction();
+            if ($id > 0) {
+                $upd = $pdo->prepare(
+                    "UPDATE products
+                     SET category_id = ?, sku = ?, name = ?, slug = ?, brand = ?, origin = ?, warranty_months = ?,
+                         price = ?, sale_price = ?, stock = ?, short_description = ?, description = ?,
+                         is_featured = ?, is_new = ?, status = ?
+                     WHERE product_id = ?"
+                );
+                $upd->execute([$catId, $sku, $name, $slug, $brand, $origin, $warranty, $price, $salePrice, $stock, $shortDesc, $desc, $isFeatured, $isNew, $status, $id]);
+                $productId = $id;
+            } else {
+                $ins = $pdo->prepare(
+                    "INSERT INTO products (category_id, sku, name, slug, brand, origin, warranty_months, price, sale_price, stock, short_description, description, is_featured, is_new, status)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                );
+                $ins->execute([$catId, $sku, $name, $slug, $brand, $origin, $warranty, $price, $salePrice, $stock, $shortDesc, $desc, $isFeatured, $isNew, $status]);
+                $productId = (int)$pdo->lastInsertId();
+            }
+
+            if ($imageUrl !== '') {
+                $hasImg = $pdo->prepare("SELECT image_id FROM product_images WHERE product_id = ? AND is_primary = 1 LIMIT 1");
+                $hasImg->execute([$productId]);
+                $exImgId = $hasImg->fetchColumn();
+                if ($exImgId) {
+                    $pdo->prepare("UPDATE product_images SET image_url = ?, alt_text = ? WHERE image_id = ?")
+                        ->execute([$imageUrl, $name, (int)$exImgId]);
+                } else {
+                    $pdo->prepare("INSERT INTO product_images (product_id, image_url, alt_text, is_primary, sort_order) VALUES (?, ?, ?, 1, 0)")
+                        ->execute([$productId, $imageUrl, $name]);
+                }
+            }
+
+            if (isset($b['specs']) && is_array($b['specs'])) {
+                self::syncSpecs($pdo, $productId, $b['specs']);
+            }
+            $pdo->commit();
+            Response::ok(['product_id' => $productId], $id > 0 ? 'Cập nhật sản phẩm thành công.' : 'Thêm sản phẩm mới thành công.', $id > 0 ? 200 : 201);
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+            if (str_contains($e->getMessage(), 'Duplicate')) {
+                Response::error('Mã SKU hoặc slug đã tồn tại trên hệ thống.', 409);
+            }
+            Response::error('Lỗi lưu sản phẩm: ' . $e->getMessage(), 400);
+        }
+    }
+
+    public static function uploadImage(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $productId = (int)($params['id'] ?? 0);
+        if ($productId <= 0 || empty($_FILES['image'])) {
+            Response::error('Vui lòng chọn file ảnh hợp lệ.', 422);
+        }
+        try {
+            $isPrimary = !isset($_POST['is_primary']) || $_POST['is_primary'] !== '0';
+            $saved = UploadService::saveUploadedProductImage($productId, $_FILES['image'], $isPrimary, trim((string)($_POST['alt_text'] ?? '')));
+            Response::ok($saved, 'Tải ảnh sản phẩm lên thành công (lưu bền vững trong CSDL).', 201);
+        } catch (\Throwable $e) {
+            Response::error($e->getMessage(), 400);
+        }
+    }
+
+    public static function deleteImage(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $imageId = (int)($params['imageId'] ?? 0);
+        Database::getConnection()->prepare("DELETE FROM product_images WHERE image_id = ?")->execute([$imageId]);
+        Response::ok(null, 'Đã xóa ảnh sản phẩm.');
+    }
+
+    public static function deleteProduct(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $id = (int)($params['id'] ?? 0);
+        $pdo = Database::getConnection();
+        // Nếu đã có trong đơn hàng, ẩn mềm để giữ nguyên lịch sử đơn
+        $inOrder = $pdo->prepare("SELECT COUNT(*) FROM order_details WHERE product_id = ?");
+        $inOrder->execute([$id]);
+        if ((int)$inOrder->fetchColumn() > 0) {
+            $pdo->prepare("UPDATE products SET status = 'inactive', stock = 0 WHERE product_id = ?")->execute([$id]);
+            Response::ok(null, 'Sản phẩm đã nằm trong lịch sử đơn hàng nên hệ thống đã chuyển sang trạng thái Ngừng kinh doanh.');
+        }
+        $pdo->prepare("DELETE FROM products WHERE product_id = ?")->execute([$id]);
+        Response::ok(null, 'Đã xóa sản phẩm thành công.');
+    }
+
+    // -----------------------------------------------------------------
+    // 4.2 QUẢN LÝ DANH MỤC
+    // -----------------------------------------------------------------
+    public static function listCategories(): void
+    {
+        Auth::requireAdmin();
+        $pdo = Database::getConnection();
+        $rows = $pdo->query(
+            "SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.category_id) AS product_count
+             FROM categories c ORDER BY c.sort_order ASC, c.category_id ASC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        Response::ok($rows);
+    }
+
+    public static function saveCategory(?array $params = null): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $id = isset($params['id']) ? (int)$params['id'] : 0;
+        $b = Request::jsonBody();
+        $name = trim((string)($b['name'] ?? ''));
+        $code = Security::normalizeSpec((string)($b['code'] ?? ''));
+        $desc = trim((string)($b['description'] ?? ''));
+        $sortOrder = (int)($b['sort_order'] ?? 10);
+        $isActive = !isset($b['is_active']) || !empty($b['is_active']) ? 1 : 0;
+
+        if ($name === '' || $code === '') {
+            Response::error('Vui lòng nhập tên danh mục và mã danh mục.', 422);
+        }
+        $slug = Security::slugify($name);
+        $pdo = Database::getConnection();
+        try {
+            if ($id > 0) {
+                $pdo->prepare("UPDATE categories SET name = ?, slug = ?, code = ?, description = ?, sort_order = ?, is_active = ? WHERE category_id = ?")
+                    ->execute([$name, $slug, $code, $desc, $sortOrder, $isActive, $id]);
+            } else {
+                $pdo->prepare("INSERT INTO categories (name, slug, code, description, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?)")
+                    ->execute([$name, $slug, $code, $desc, $sortOrder, $isActive]);
+                $id = (int)$pdo->lastInsertId();
+            }
+            Response::ok(['category_id' => $id], 'Lưu danh mục thành công.');
+        } catch (\Throwable $e) {
+            Response::error('Mã hoặc tên danh mục đã tồn tại.', 409);
+        }
+    }
+
+    public static function deleteCategory(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $id = (int)($params['id'] ?? 0);
+        $pdo = Database::getConnection();
+        $cnt = $pdo->prepare("SELECT COUNT(*) FROM products WHERE category_id = ?");
+        $cnt->execute([$id]);
+        if ((int)$cnt->fetchColumn() > 0) {
+            Response::error('Không thể xóa danh mục đang chứa sản phẩm. Hãy chuyển sản phẩm sang danh mục khác trước.', 400);
+        }
+        $pdo->prepare("DELETE FROM categories WHERE category_id = ?")->execute([$id]);
+        Response::ok(null, 'Đã xóa danh mục.');
+    }
+
+    // -----------------------------------------------------------------
+    // 4.3 QUẢN LÝ ĐƠN HÀNG
+    // -----------------------------------------------------------------
+    public static function listOrders(): void
+    {
+        Auth::requireAdmin();
+        $pdo = Database::getConnection();
+        $status = trim((string)($_GET['status'] ?? ''));
+        $q = trim((string)($_GET['q'] ?? ''));
+        $where = ['1=1'];
+        $params = [];
+        if ($status !== '' && in_array($status, ['pending','confirmed','shipping','delivered','cancelled'], true)) {
+            $where[] = "o.status = ?";
+            $params[] = $status;
+        }
+        if ($q !== '') {
+            $where[] = "(o.order_code LIKE ? OR o.customer_name LIKE ? OR o.customer_phone LIKE ? OR u.email LIKE ?)";
+            $like = "%{$q}%";
+            array_push($params, $like, $like, $like, $like);
+        }
+        $stmt = $pdo->prepare(
+            "SELECT o.*, u.email AS user_email, p.method AS payment_method, p.status AS payment_status,
+                    (SELECT COALESCE(SUM(od.quantity),0) FROM order_details od WHERE od.order_id = o.order_id) AS item_qty
+             FROM orders o
+             LEFT JOIN users u ON u.user_id = o.user_id
+             LEFT JOIN payments p ON p.order_id = o.order_id
+             WHERE " . implode(' AND ', $where) . "
+             ORDER BY o.created_at DESC, o.order_id DESC"
+        );
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as &$r) {
+            $r['total_amount'] = (int)$r['total_amount'];
+            $r['subtotal'] = (int)$r['subtotal'];
+            $r['discount_amount'] = (int)$r['discount_amount'];
+            $r['shipping_fee'] = (int)$r['shipping_fee'];
+            $r['item_qty'] = (int)$r['item_qty'];
+        }
+        Response::ok($rows);
+    }
+
+    public static function getOrder(array $params): void
+    {
+        Auth::requireAdmin();
+        try {
+            Response::ok(OrderService::getOrderDetail((int)($params['id'] ?? 0), null, true));
+        } catch (\Throwable $e) {
+            Response::error($e->getMessage(), 404);
+        }
+    }
+
+    public static function updateOrderStatus(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $id = (int)($params['id'] ?? 0);
+        $b = Request::jsonBody();
+        $status = (string)($b['status'] ?? '');
+        $reason = trim((string)($b['reason'] ?? ''));
+
+        if (!in_array($status, ['pending','confirmed','shipping','delivered','cancelled'], true)) {
+            Response::error('Trạng thái đơn hàng không hợp lệ.', 422);
+        }
+        if ($status === 'cancelled') {
+            try {
+                Response::ok(OrderService::cancelOrder($id, null, true, $reason), 'Đã hủy đơn hàng.');
+            } catch (\Throwable $e) {
+                Response::error($e->getMessage(), 400);
+            }
+        }
+        $pdo = Database::getConnection();
+        $pdo->prepare("UPDATE orders SET status = ? WHERE order_id = ?")->execute([$status, $id]);
+        if ($status === 'delivered') {
+            $pdo->prepare("UPDATE payments SET status = 'paid', paid_at = COALESCE(paid_at, NOW()) WHERE order_id = ?")->execute([$id]);
+        }
+        Response::ok(OrderService::getOrderDetail($id, null, true), 'Đã cập nhật trạng thái đơn hàng.');
+    }
+
+    // -----------------------------------------------------------------
+    // 4.4 QUẢN LÝ KHÁCH HÀNG
+    // -----------------------------------------------------------------
+    public static function listCustomers(): void
+    {
+        Auth::requireAdmin();
+        $pdo = Database::getConnection();
+        $q = trim((string)($_GET['q'] ?? ''));
+        $where = ["r.role_name = 'customer'"];
+        $params = [];
+        if ($q !== '') {
+            $where[] = "(u.full_name LIKE ? OR u.email LIKE ? OR u.phone LIKE ?)";
+            $like = "%{$q}%";
+            array_push($params, $like, $like, $like);
+        }
+        $stmt = $pdo->prepare(
+            "SELECT u.user_id, u.full_name, u.email, u.phone, u.address, u.is_locked, u.last_login_at, u.created_at,
+                    (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.user_id) AS orders_count,
+                    (SELECT COALESCE(SUM(o.total_amount),0) FROM orders o WHERE o.user_id = u.user_id AND o.status <> 'cancelled') AS total_spent
+             FROM users u
+             INNER JOIN roles r ON r.role_id = u.role_id
+             WHERE " . implode(' AND ', $where) . "
+             ORDER BY u.created_at DESC"
+        );
+        $stmt->execute($params);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as &$r) {
+            $r['is_locked'] = (int)$r['is_locked'];
+            $r['orders_count'] = (int)$r['orders_count'];
+            $r['total_spent'] = (int)$r['total_spent'];
+        }
+        Response::ok($rows);
+    }
+
+    public static function updateCustomer(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $id = (int)($params['id'] ?? 0);
+        $b = Request::jsonBody();
+        $pdo = Database::getConnection();
+
+        $stmt = $pdo->prepare("SELECT u.user_id, r.role_name FROM users u INNER JOIN roles r ON r.role_id = u.role_id WHERE u.user_id = ? LIMIT 1");
+        $stmt->execute([$id]);
+        $target = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$target || $target['role_name'] !== 'customer') {
+            Response::error('Không tìm thấy khách hàng.', 404);
+        }
+
+        if (isset($b['is_locked'])) {
+            $locked = !empty($b['is_locked']) ? 1 : 0;
+            $pdo->prepare("UPDATE users SET is_locked = ? WHERE user_id = ?")->execute([$locked, $id]);
+            if ($locked === 1) {
+                $pdo->prepare("UPDATE users SET remember_token_hash = NULL, remember_expires_at = NULL WHERE user_id = ?")->execute([$id]);
+            }
+        }
+        if (isset($b['full_name'])) {
+            $pdo->prepare("UPDATE users SET full_name = ?, phone = ?, address = ? WHERE user_id = ?")
+                ->execute([trim((string)$b['full_name']), trim((string)($b['phone'] ?? '')), trim((string)($b['address'] ?? '')), $id]);
+        }
+        Response::ok(Auth::fetchUserById($id), 'Đã cập nhật thông tin khách hàng.');
+    }
+
+    public static function customerOrders(array $params): void
+    {
+        Auth::requireAdmin();
+        $id = (int)($params['id'] ?? 0);
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare(
+            "SELECT o.*, p.method AS payment_method, p.status AS payment_status
+             FROM orders o LEFT JOIN payments p ON p.order_id = o.order_id
+             WHERE o.user_id = ? ORDER BY o.created_at DESC"
+        );
+        $stmt->execute([$id]);
+        Response::ok($stmt->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    // -----------------------------------------------------------------
+    // 4.5 QUẢN LÝ KHUYẾN MÃI (COUPONS)
+    // -----------------------------------------------------------------
+    public static function listCoupons(): void
+    {
+        Auth::requireAdmin();
+        Response::ok(Database::getConnection()->query("SELECT * FROM coupons ORDER BY coupon_id DESC")->fetchAll(PDO::FETCH_ASSOC));
+    }
+
+    public static function saveCoupon(?array $params = null): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $id = isset($params['id']) ? (int)$params['id'] : 0;
+        $b = Request::jsonBody();
+
+        $code = strtoupper(preg_replace('/\s+/', '', trim((string)($b['code'] ?? ''))) ?? '');
+        $desc = trim((string)($b['description'] ?? ''));
+        $type = ($b['discount_type'] ?? 'fixed') === 'percent' ? 'percent' : 'fixed';
+        $val = (int)($b['discount_value'] ?? 0);
+        $maxDisc = isset($b['max_discount']) && $b['max_discount'] !== '' && $b['max_discount'] !== null ? (int)$b['max_discount'] : null;
+        $minOrder = max(0, (int)($b['min_order_amount'] ?? 0));
+        $limit = isset($b['usage_limit']) && $b['usage_limit'] !== '' && $b['usage_limit'] !== null ? (int)$b['usage_limit'] : null;
+        $startAt = str_replace('T', ' ', trim((string)($b['start_at'] ?? date('Y-m-d 00:00:00'))));
+        $endAt = str_replace('T', ' ', trim((string)($b['end_at'] ?? date('Y-m-d 23:59:59', strtotime('+1 year')))));
+        $isActive = !isset($b['is_active']) || !empty($b['is_active']) ? 1 : 0;
+
+        if ($code === '' || $val <= 0) {
+            Response::error('Vui lòng nhập mã giảm giá và giá trị giảm hợp lệ.', 422);
+        }
+        if ($type === 'percent' && $val > 90) {
+            Response::error('Giảm theo phần trăm tối đa 90%.', 422);
+        }
+        if (strlen($startAt) === 16) $startAt .= ':00';
+        if (strlen($endAt) === 16) $endAt .= ':59';
+
+        $pdo = Database::getConnection();
+        try {
+            if ($id > 0) {
+                $pdo->prepare(
+                    "UPDATE coupons SET code = ?, description = ?, discount_type = ?, discount_value = ?, max_discount = ?,
+                                        min_order_amount = ?, usage_limit = ?, start_at = ?, end_at = ?, is_active = ?
+                     WHERE coupon_id = ?"
+                )->execute([$code, $desc, $type, $val, $maxDisc, $minOrder, $limit, $startAt, $endAt, $isActive, $id]);
+            } else {
+                $pdo->prepare(
+                    "INSERT INTO coupons (code, description, discount_type, discount_value, max_discount, min_order_amount, usage_limit, start_at, end_at, is_active)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                )->execute([$code, $desc, $type, $val, $maxDisc, $minOrder, $limit, $startAt, $endAt, $isActive]);
+                $id = (int)$pdo->lastInsertId();
+            }
+            Response::ok(['coupon_id' => $id], 'Lưu mã giảm giá thành công.');
+        } catch (\Throwable $e) {
+            Response::error('Mã giảm giá đã tồn tại hoặc thời gian không hợp lệ.', 409);
+        }
+    }
+
+    public static function deleteCoupon(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        Database::getConnection()->prepare("DELETE FROM coupons WHERE coupon_id = ?")->execute([(int)($params['id'] ?? 0)]);
+        Response::ok(null, 'Đã xóa mã giảm giá.');
+    }
+
+    // -----------------------------------------------------------------
+    // 4.7 QUẢN LÝ QUY TẮC TƯƠNG THÍCH
+    // -----------------------------------------------------------------
+    public static function listRules(): void
+    {
+        Auth::requireAdmin();
+        $pdo = Database::getConnection();
+        $rows = $pdo->query(
+            "SELECT r.*, sc.name AS source_category_name, sc.code AS source_category_code,
+                    tc.name AS target_category_name, tc.code AS target_category_code
+             FROM compatibility_rules r
+             INNER JOIN categories sc ON sc.category_id = r.source_category_id
+             INNER JOIN categories tc ON tc.category_id = r.target_category_id
+             ORDER BY r.source_category_id ASC, r.rule_id ASC"
+        )->fetchAll(PDO::FETCH_ASSOC);
+        Response::ok($rows);
+    }
+
+    public static function saveRule(?array $params = null): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $id = isset($params['id']) ? (int)$params['id'] : 0;
+        $b = Request::jsonBody();
+
+        $srcCat = (int)($b['source_category_id'] ?? 0);
+        $srcKey = Security::normalizeSpec((string)($b['source_spec_key'] ?? ''));
+        $tgtCat = (int)($b['target_category_id'] ?? 0);
+        $tgtKey = Security::normalizeSpec((string)($b['target_spec_key'] ?? ''));
+        $matchType = ($b['match_type'] ?? '=') === '>=' ? '>=' : '=';
+
+        if ($srcCat <= 0 || $tgtCat <= 0 || $srcKey === '' || $tgtKey === '') {
+            Response::error('Vui lòng chọn đầy đủ danh mục nguồn, đích và khóa thông số chuẩn hóa.', 422);
+        }
+
+        $pdo = Database::getConnection();
+        try {
+            if ($id > 0) {
+                $pdo->prepare(
+                    "UPDATE compatibility_rules
+                     SET source_category_id = ?, source_spec_key = ?, target_category_id = ?, target_spec_key = ?, match_type = ?
+                     WHERE rule_id = ?"
+                )->execute([$srcCat, $srcKey, $tgtCat, $tgtKey, $matchType, $id]);
+            } else {
+                $pdo->prepare(
+                    "INSERT INTO compatibility_rules (source_category_id, source_spec_key, target_category_id, target_spec_key, match_type)
+                     VALUES (?, ?, ?, ?, ?)"
+                )->execute([$srcCat, $srcKey, $tgtCat, $tgtKey, $matchType]);
+                $id = (int)$pdo->lastInsertId();
+            }
+            Response::ok(['rule_id' => $id], 'Lưu quy tắc tương thích thành công.');
+        } catch (\Throwable $e) {
+            Response::error('Quy tắc tương thích này đã tồn tại.', 409);
+        }
+    }
+
+    public static function deleteRule(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        Database::getConnection()->prepare("DELETE FROM compatibility_rules WHERE rule_id = ?")->execute([(int)($params['id'] ?? 0)]);
+        Response::ok(null, 'Đã xóa quy tắc tương thích.');
+    }
+}

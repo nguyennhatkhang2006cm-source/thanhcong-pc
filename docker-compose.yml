@@ -1,0 +1,42 @@
+services:
+  db:
+    image: mariadb:10.11
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: thanhcong_pc
+      MARIADB_USER: tc_app
+      MARIADB_PASSWORD: tc_docker_password_2026
+      MARIADB_ROOT_PASSWORD: tc_root_password_2026
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./database/seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: change-this-secret-in-production-64chars
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: thanhcong_pc
+      DB_USER: tc_app
+      DB_PASS: tc_docker_password_2026
+      DB_SSL_MODE: preferred
+      AUTO_MIGRATE: "true"
+
+volumes:
+  db_data:

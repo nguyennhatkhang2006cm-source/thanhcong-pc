@@ -1,0 +1,9 @@
+Options -Indexes
+RewriteEngine On
+
+# Chặn truy cập trực tiếp vào mã nguồn nhạy cảm
+RewriteRule ^(\.env|backend|database|frontend|docs|composer\.json|Dockerfile|docker-compose\.yml|render\.yaml|railway\.json) - [F,L]
+
+# Cho phép XAMPP/cPanel chạy thẳng từ thư mục gốc mà vẫn trỏ vào public/
+RewriteCond %{REQUEST_URI} !/public/
+RewriteRule ^(.*)$ public/$1 [L]

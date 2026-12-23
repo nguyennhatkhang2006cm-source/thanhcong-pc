@@ -1,0 +1,17 @@
+{
+  "name": "thanhcong-pc/ecommerce",
+  "description": "Website thương mại điện tử bán linh kiện máy tính kèm gợi ý tương thích tự động — Công ty TNHH MTV TMDV Tin học Thành Công",
+  "type": "project",
+  "require": {
+    "php": ">=8.1",
+    "ext-pdo": "*",
+    "ext-pdo_mysql": "*",
+    "ext-json": "*",
+    "ext-mbstring": "*",
+    "ext-fileinfo": "*"
+  },
+  "scripts": {
+    "migrate": "php database/migrate.php",
+    "seed:reset": "php database/migrate.php --force"
+  }
+}

@@ -1,0 +1,178 @@
+/* Tiện ích chung: định dạng VNĐ, nhãn tiếng Việt, icon SVG, toast & modal */
+window.Utils = (() => {
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+
+  const vnd = (amount) => {
+    const n = Number(amount || 0);
+    return n.toLocaleString('vi-VN') + '₫';
+  };
+
+  const assetUrl = (url) => {
+    if (!url) return 'assets/images/products/mb-atx.jpg';
+    if (/^(https?:)?\/\//i.test(url) || url.startsWith('data:')) return url;
+    return url.replace(/^\/+/, '');
+  };
+
+  const ORDER_STATUS = {
+    pending:   { label: 'Chờ xác nhận', cls: 'badge-warning' },
+    confirmed: { label: 'Đã xác nhận', cls: 'badge-primary' },
+    shipping:  { label: 'Đang giao hàng', cls: 'badge-primary' },
+    delivered: { label: 'Giao thành công', cls: 'badge-success' },
+    cancelled: { label: 'Đã hủy', cls: 'badge-danger' },
+  };
+
+  const PAY_METHOD = {
+    cod: 'Thanh toán khi nhận hàng (COD)',
+    bank_transfer: 'Chuyển khoản ngân hàng',
+    momo_qr: 'Ví MoMo QR',
+    vnpay: 'Cổng thanh toán VNPAY',
+  };
+
+  const PAY_STATUS = {
+    unpaid:   { label: 'Chưa thanh toán', cls: 'badge-warning' },
+    paid:     { label: 'Đã thanh toán', cls: 'badge-success' },
+    refunded: { label: 'Đã hoàn tiền', cls: 'badge-neutral' },
+  };
+
+  const SHIP_METHOD = {
+    standard: 'Giao tiêu chuẩn (2–4 ngày)',
+    express:  'Giao hỏa tốc nội thành (2–4 giờ)',
+    pickup:   'Nhận tại showroom Quận 3',
+  };
+
+  const SPEC_LABELS = {
+    SOCKET: 'Socket CPU',
+    SUPPORTED_SOCKET: 'Socket hỗ trợ',
+    RAM_TYPE: 'Chuẩn RAM',
+    RAM_SLOTS: 'Số khe RAM',
+    FORM_FACTOR: 'Chuẩn bo mạch',
+    FORM_FACTOR_TIER: 'Phân cấp kích thước',
+    MAX_FORM_FACTOR_TIER: 'Cỡ main tối đa',
+    SUPPORTED_FORM_FACTOR: 'Chuẩn main hỗ trợ',
+    STORAGE_INTERFACE: 'Chuẩn ổ cứng',
+    MIN_PSU: 'Nguồn khuyến nghị (W)',
+    WATTAGE: 'Công suất thực (W)',
+    EFFICIENCY: 'Chuẩn hiệu suất',
+    MODULAR: 'Loại dây nguồn',
+    CORES: 'Số nhân / luồng',
+    TDP: 'Công suất TDP (W)',
+    BASE_CLOCK: 'Xung cơ bản',
+    BOOST_CLOCK: 'Xung tối đa',
+    IGPU: 'Đồ họa tích hợp',
+    CHIPSET: 'Chipset',
+    CAPACITY_GB: 'Dung lượng (GB)',
+    SPEED_MHZ: 'Bus / Tốc độ (MHz)',
+    KIT: 'Bộ kit',
+    VRAM: 'Bộ nhớ VRAM',
+    INTERFACE: 'Giao tiếp',
+    CHIP_SERIES: 'Dòng chip đồ họa',
+    LENGTH_MM: 'Chiều dài (mm)',
+    READ_SPEED: 'Tốc độ đọc',
+    DRIVE_TYPE: 'Loại ổ cứng',
+    RPM: 'Tốc độ quay (rpm)',
+    COLOR: 'Màu sắc',
+    COOLER_TYPE: 'Loại tản nhiệt',
+    MAX_TDP: 'Hỗ trợ TDP tối đa (W)',
+    SIZE_INCH: 'Kích thước màn (inch)',
+    RESOLUTION: 'Độ phân giải',
+    REFRESH_RATE: 'Tần số quét',
+    PANEL: 'Tấm nền',
+    CONNECTION: 'Kết nối',
+    WEIGHT_G: 'Trọng lượng (g)',
+    SENSOR: 'Cảm biến',
+    LAYOUT: 'Layout phím',
+    SWITCH: 'Loại switch',
+  };
+
+  const specLabel = (key) => SPEC_LABELS[key] || key;
+  const specDisplayVal = (key, val) => {
+    const v = String(val ?? '');
+    if (key === 'FORM_FACTOR_TIER' || key === 'MAX_FORM_FACTOR_TIER') {
+      return ({ '1': '1 (Mini-ITX)', '2': '2 (mATX)', '3': '3 (ATX)' })[v] || v;
+    }
+    if (key === 'MIN_PSU' || key === 'WATTAGE' || key === 'TDP' || key === 'MAX_TDP') return `${v}W`;
+    if (key === 'IGPU') return v === 'YES' ? 'Có tích hợp' : 'Không (cần VGA rời)';
+    if (v === 'NVME_M2') return 'NVMe M.2';
+    if (v === 'SATA') return 'SATA III';
+    if (v === 'MATX') return 'mATX';
+    if (v === 'ITX') return 'Mini-ITX';
+    return v.replaceAll('_', ' ');
+  };
+
+  const formatDateTime = (s) => {
+    if (!s) return '—';
+    const d = new Date(String(s).replace(' ', 'T'));
+    if (isNaN(d.getTime())) return s;
+    return d.toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+  };
+
+  const stars = (avg) => {
+    const full = Math.round(Number(avg || 5));
+    return '★'.repeat(Math.min(5, Math.max(0, full))) + '☆'.repeat(Math.max(0, 5 - full));
+  };
+
+  const icons = {
+    search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+    cart: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.4 11.4A2 2 0 0 0 9.4 16H18a2 2 0 0 0 1.9-1.4L22 7H6"/></svg>`,
+    user: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>`,
+    heart: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21s-7.5-4.7-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6c-2 4.3-9.5 9-9.5 9Z"/></svg>`,
+    heartFill: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.7-9.5-9A5.5 5.5 0 0 1 12 6a5.5 5.5 0 0 1 9.5 6c-2 4.3-9.5 9-9.5 9Z"/></svg>`,
+    compare: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 16V4m0 0L3 8m4-4 4 4M17 8v12m0 0 4-4m-4 4-4-4"/></svg>`,
+    check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 12 5 5L20 7"/></svg>`,
+    shield: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg>`,
+    truck: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4h13v12H1zM14 9h4l4 4v3h-8V9Z"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="17.5" cy="18.5" r="2.5"/></svg>`,
+    cpu: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 1v3m6-3v3M9 20v3m6-3v3M1 9h3m-3 6h3m17-6h3m-3 6h3"/></svg>`,
+    phone: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 3 5.2 2 2 0 0 1 5 3h3a2 2 0 0 1 2 1.7c.1 1 .4 2 .7 2.9a2 2 0 0 1-.5 2.1L9 11a16 16 0 0 0 4 4l1.3-1.2a2 2 0 0 1 2.1-.5c.9.3 1.9.6 2.9.7A2 2 0 0 1 22 16.9Z"/></svg>`,
+    menu: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>`,
+    close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+    plus: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>`,
+    trash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>`,
+    edit: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+    chat: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z"/></svg>`,
+    chart: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18M7 16l4-5 4 3 5-7"/></svg>`,
+    box: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 2 9 5-9 5-9-5 9-5Zm0 10v10M3 7v10l9 5 9-5V7"/></svg>`,
+    layers: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 2 10 5-10 5L2 7l10-5Zm-10 10 10 5 10-5M2 17l10 5 10-5"/></svg>`,
+    orders: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2M9 12h6M9 16h4"/></svg>`,
+    users: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 3.1a4 4 0 0 1 0 7.8M21 21v-2a4 4 0 0 0-3-3.9"/></svg>`,
+    tag: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8Z"/><circle cx="7" cy="7" r="1.5"/></svg>`,
+    link: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7"/></svg>`,
+    logout: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>`,
+    spark: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>`,
+    refresh: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/></svg>`,
+  };
+
+  const toast = (message, type = 'info') => {
+    const root = document.getElementById('toast-root');
+    if (!root) return;
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.innerHTML = `<span>${esc(message)}</span>`;
+    root.appendChild(el);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 260); }, 3200);
+  };
+
+  const openModal = ({ title, bodyHtml, footHtml = '', large = false }) => {
+    const root = document.getElementById('modal-root');
+    root.innerHTML = `
+      <div class="modal-backdrop" id="active-modal-bg">
+        <div class="modal-box ${large ? 'lg' : ''}" role="dialog" aria-modal="true">
+          <div class="modal-head">
+            <h3>${esc(title)}</h3>
+            <button type="button" class="icon-btn" id="active-modal-close" aria-label="Đóng">${icons.close}</button>
+          </div>
+          <div class="modal-body">${bodyHtml}</div>
+          ${footHtml ? `<div class="modal-foot">${footHtml}</div>` : ''}
+        </div>
+      </div>`;
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('#active-modal-close').onclick = close;
+    root.querySelector('#active-modal-bg').onclick = (e) => { if (e.target.id === 'active-modal-bg') close(); };
+    return { el: root.querySelector('.modal-box'), close };
+  };
+
+  const closeModal = () => { const root = document.getElementById('modal-root'); if (root) root.innerHTML = ''; };
+
+  return { esc, vnd, assetUrl, ORDER_STATUS, PAY_METHOD, PAY_STATUS, SHIP_METHOD, specLabel, specDisplayVal, formatDateTime, stars, icons, toast, openModal, closeModal };
+})();

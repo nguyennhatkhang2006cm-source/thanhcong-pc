@@ -1,0 +1,46 @@
+<?php
+declare(strict_types=1);
+
+$env = static fn(string $key, string $default = ''): string =>
+    (getenv($key) !== false && getenv($key) !== '') ? (string)getenv($key) : $default;
+
+// Hỗ trợ parse DATABASE_URL / MYSQL_URL (Railway, Render, Aiven, PlanetScale)
+$dbUrlRaw = $env('DATABASE_URL', $env('MYSQL_URL', ''));
+$parsedUrl = $dbUrlRaw !== '' ? parse_url($dbUrlRaw) : false;
+
+return [
+    'name'             => 'Công ty TNHH MTV Thương mại Dịch vụ Tin học Thành Công',
+    'short_name'       => 'Thành Công PC',
+    'env'              => $env('APP_ENV', 'production'),
+    'debug'            => filter_var($env('APP_DEBUG', 'false'), FILTER_VALIDATE_BOOLEAN),
+    'url'              => rtrim($env('APP_URL', ''), '/'),
+    'key'              => $env('APP_KEY', hash('sha256', __DIR__ . php_uname('n'))),
+    'session_name'     => $env('SESSION_NAME', 'tc_session'),
+    'session_domain'   => $env('SESSION_DOMAIN', ''),
+    'remember_cookie'  => $env('REMEMBER_COOKIE', 'tc_remember'),
+    'remember_days'    => max(1, (int)$env('REMEMBER_DAYS', '30')),
+    'cors_origins'     => array_values(array_filter(array_map('trim', explode(',', $env('CORS_ALLOWED_ORIGINS', ''))))),
+    'allow_demo_reset' => filter_var($env('APP_ALLOW_DEMO_RESET', 'true'), FILTER_VALIDATE_BOOLEAN),
+    'upload_dir'       => $env('UPLOAD_DIR', BASE_PATH . '/public/uploads'),
+    'max_upload_bytes' => (int)$env('MAX_UPLOAD_BYTES', (string)(5 * 1024 * 1024)),
+    'db' => [
+        'host'     => $parsedUrl ? ($parsedUrl['host'] ?? '127.0.0.1') : $env('DB_HOST', '127.0.0.1'),
+        'port'     => $parsedUrl ? (int)($parsedUrl['port'] ?? 3306) : (int)$env('DB_PORT', '3306'),
+        'name'     => $parsedUrl ? ltrim($parsedUrl['path'] ?? 'thanhcong_pc', '/') : $env('DB_NAME', 'thanhcong_pc'),
+        'user'     => $parsedUrl ? urldecode($parsedUrl['user'] ?? 'root') : $env('DB_USER', 'root'),
+        'pass'     => $parsedUrl ? urldecode($parsedUrl['pass'] ?? '') : $env('DB_PASS', ''),
+        'charset'  => 'utf8mb4',
+        'ssl_ca'   => $env('DB_SSL_CA', ''),
+        'ssl_mode' => strtolower($env('DB_SSL_MODE', 'preferred')),
+    ],
+    'store_info' => [
+        'company'  => 'Công ty TNHH MTV Thương mại Dịch vụ Tin học Thành Công',
+        'brand'    => 'Thành Công PC',
+        'tax_code' => '0318899776',
+        'hotline'  => '1900 6868',
+        'phone'    => '0909 888 999',
+        'email'    => 'hotro@thanhcongpc.vn',
+        'address'  => '128 Nguyễn Thị Minh Khai, P. Võ Thị Sáu, Quận 3, TP. Hồ Chí Minh',
+        'hours'    => '08:00 – 21:00 (Thứ 2 – Chủ nhật)',
+    ],
+];
