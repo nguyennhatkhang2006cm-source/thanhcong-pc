@@ -39,7 +39,7 @@ window.Utils = (() => {
   const SHIP_METHOD = {
     standard: 'Giao tiêu chuẩn (2–4 ngày)',
     express:  'Giao hỏa tốc nội thành (2–4 giờ)',
-    pickup:   'Nhận tại showroom Quận 3',
+    pickup:   'Nhận tại cửa hàng Cà Mau',
   };
 
   const SPEC_LABELS = {
@@ -103,9 +103,21 @@ window.Utils = (() => {
 
   const formatDateTime = (s) => {
     if (!s) return '—';
-    const d = new Date(String(s).replace(' ', 'T'));
+    let iso = String(s).trim();
+    if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(iso)) {
+      iso = iso.replace(' ', 'T') + '+07:00';
+    }
+    const d = new Date(iso);
     if (isNaN(d.getTime())) return s;
-    return d.toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
+    return d.toLocaleString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    });
   };
 
   const stars = (avg) => {
@@ -174,5 +186,146 @@ window.Utils = (() => {
 
   const closeModal = () => { const root = document.getElementById('modal-root'); if (root) root.innerHTML = ''; };
 
-  return { esc, vnd, assetUrl, ORDER_STATUS, PAY_METHOD, PAY_STATUS, SHIP_METHOD, specLabel, specDisplayVal, formatDateTime, stars, icons, toast, openModal, closeModal };
+  const copyText = async (text, label = 'Đã sao chép!') => {
+    try { await navigator.clipboard.writeText(String(text)); toast(label, 'success'); }
+    catch (_) { toast(String(text), 'info'); }
+  };
+
+  const getBankConfig = () => (window.AppState && window.AppState.bank)
+    || (window.__APP_CONFIG__ && window.__APP_CONFIG__.bank)
+    || {
+      bank_name: 'VietinBank (CN Cà Mau - PGD Đề Thám)',
+      bank_bin: '970415',
+      bank_code: 'ICB',
+      account_no: '102879300672',
+      account_name: 'NGUYEN NHAT KHANG',
+      transfer_prefix: 'THANHCONGPC',
+      qr_template: 'compact2',
+    };
+
+  const buildVietQrInfo = (amount, transferContent) => {
+    const cfg = getBankConfig();
+    const bin = cfg.bank_bin || '970415';
+    const acct = cfg.account_no || '102879300672';
+    const tpl = cfg.qr_template || 'compact2';
+    const name = cfg.account_name || 'NGUYEN NHAT KHANG';
+    const amt = Math.max(0, Math.round(Number(amount || 0)));
+    const info = String(transferContent || cfg.transfer_prefix || 'THANHCONGPC').trim();
+    const qrUrl = `https://img.vietqr.io/image/${encodeURIComponent(bin)}-${encodeURIComponent(acct)}-${encodeURIComponent(tpl)}.png?amount=${amt}&addInfo=${encodeURIComponent(info)}&accountName=${encodeURIComponent(name)}`;
+    return {
+      bank_name: cfg.bank_name || 'VietinBank (CN Cà Mau - PGD Đề Thám)',
+      bank_bin: bin,
+      bank_code: cfg.bank_code || 'ICB',
+      account_no: acct,
+      account_name: name,
+      transfer_content: info,
+      amount: amt,
+      qr_url: qrUrl,
+    };
+  };
+
+  const renderBankQrBox = (bankData, paymentStatus = 'unpaid', previewNote = '') => {
+    const ps = PAY_STATUS[paymentStatus] || { label: 'Chưa thanh toán', cls: 'badge-warning' };
+    return `
+      <div class="qr-payment-box">
+        <div class="qr-img-card">
+          <img src="${esc(bankData.qr_url)}" alt="Mã QR VietinBank VietQR" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+          <div style="display:none;padding:18px 8px;font-size:12px;color:var(--muted)">Không tải được ảnh VietQR, vui lòng chuyển khoản theo STK bên cạnh.</div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:6px">Quét bằng app Ngân hàng / MoMo / VNPAY (VietQR 24/7)</div>
+        </div>
+        <div class="qr-details-list">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:2px">
+            <strong style="font-size:14.5px;color:var(--obsidian)">Thông tin chuyển khoản VietinBank</strong>
+            <span class="badge ${ps.cls}">${esc(ps.label)}</span>
+          </div>
+          ${previewNote ? `<div style="font-size:12.5px;color:var(--primary)">${esc(previewNote)}</div>` : ''}
+          <div class="qr-detail-row"><span>Ngân hàng</span><strong>${esc(bankData.bank_name)}</strong></div>
+          <div class="qr-detail-row"><span>Chủ tài khoản</span><strong>${esc(bankData.account_name)}</strong></div>
+          <div class="qr-detail-row">
+            <span>Số tài khoản</span>
+            <span><strong class="mono">${esc(bankData.account_no)}</strong> <button type="button" class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11.5px" onclick="window.Utils.copyText('${esc(bankData.account_no)}','Đã sao chép STK!')">Chép</button></span>
+          </div>
+          <div class="qr-detail-row"><span>Số tiền</span><strong class="tabular" style="color:var(--primary)">${vnd(bankData.amount)}</strong></div>
+          <div class="qr-detail-row">
+            <span>Nội dung CK</span>
+            <span><strong class="mono" style="color:var(--primary)">${esc(bankData.transfer_content)}</strong> <button type="button" class="btn btn-soft btn-sm" style="padding:3px 8px;font-size:11.5px" onclick="window.Utils.copyText('${esc(bankData.transfer_content)}','Đã sao chép nội dung CK!')">Chép</button></span>
+          </div>
+        </div>
+      </div>`;
+  };
+
+  const renderVatInfoBlock = (o) => {
+    if (!Number(o.need_vat_invoice)) return '';
+    return `
+      <div class="vat-panel" style="margin-bottom:14px">
+        <strong style="display:block;margin-bottom:8px;color:var(--obsidian)">Thông tin xuất hóa đơn công ty (VAT)</strong>
+        <div class="info-kv-grid" style="margin-top:0">
+          <div class="info-kv"><span>Tên công ty</span><strong>${esc(o.vat_company_name || '—')}</strong></div>
+          <div class="info-kv"><span>Mã số thuế (MST)</span><strong class="mono">${esc(o.vat_tax_code || '—')}</strong></div>
+          <div class="info-kv"><span>Địa chỉ công ty</span><strong>${esc(o.vat_company_address || '—')}</strong></div>
+          <div class="info-kv"><span>Email nhận hóa đơn</span><strong>${esc(o.vat_email || '—')}</strong></div>
+        </div>
+      </div>`;
+  };
+
+  const openPrintableInvoice = (o) => {
+    const s = (window.AppState && window.AppState.store) || {};
+    const ps = PAY_STATUS[o.payment_status] || { label: 'Chưa thanh toán', cls: 'badge-warning' };
+    openModal({
+      title: `Hóa đơn đơn hàng ${o.order_code}`,
+      large: true,
+      bodyHtml: `
+        <div class="invoice-sheet">
+          <div class="invoice-head">
+            <div>
+              <strong style="font-size:16px;display:block;color:var(--obsidian)">${esc(s.company || 'Công ty TNHH MTV Thương mại Dịch vụ Tin học Thành Công')}</strong>
+              <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px">MST: ${esc(s.tax_code || '0318899776')} • Hotline: ${esc(s.hotline || '1900 6868')}</div>
+              <div style="font-size:12.5px;color:var(--text-secondary)">Địa chỉ: ${esc(s.address || '6, Hùng Vương, Khóm 5, Thành phố Cà Mau')}</div>
+            </div>
+            <div style="text-align:right">
+              <strong style="font-size:18px;color:var(--primary)">${Number(o.need_vat_invoice) ? 'PHIẾU XUẤT KHO / YÊU CẦU VAT' : 'HÓA ĐƠN BÁN HÀNG'}</strong>
+              <div class="mono" style="font-size:13px;margin-top:4px">Mã đơn: <strong>${esc(o.order_code)}</strong></div>
+              <div style="font-size:12.5px;color:var(--muted)">Ngày đặt: ${esc(formatDateTime(o.created_at))} (GMT+7)</div>
+            </div>
+          </div>
+
+          <div class="info-kv-grid" style="margin-bottom:14px">
+            <div class="info-kv"><span>Khách hàng nhận hàng</span><strong>${esc(o.customer_name)} — ${esc(o.customer_phone)}</strong></div>
+            <div class="info-kv"><span>Thanh toán</span><strong>${esc(PAY_METHOD[o.payment_method] || o.payment_method)} (${esc(ps.label)})</strong></div>
+            <div class="info-kv"><span>Địa chỉ giao hàng</span><strong>${esc(o.shipping_address)}</strong></div>
+            <div class="info-kv"><span>Vận chuyển</span><strong>${esc(SHIP_METHOD[o.shipping_method] || o.shipping_method)}</strong></div>
+          </div>
+
+          ${renderVatInfoBlock(o)}
+
+          <table class="data-table" style="margin-bottom:14px">
+            <thead><tr><th>STT</th><th>Sản phẩm</th><th>SKU</th><th>SL</th><th style="text-align:right">Đơn giá</th><th style="text-align:right">Thành tiền</th></tr></thead>
+            <tbody>
+              ${(o.items || []).map((it, idx) => `
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td>${esc(it.product_name)}</td>
+                  <td class="mono">${esc(it.product_sku)}</td>
+                  <td>${it.quantity}</td>
+                  <td style="text-align:right" class="tabular">${vnd(it.unit_price)}</td>
+                  <td style="text-align:right" class="tabular"><strong>${vnd(it.line_total)}</strong></td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+
+          <div style="max-width:320px;margin-left:auto">
+            <div class="summary-row"><span>Tạm tính</span><span class="tabular">${vnd(o.subtotal)}</span></div>
+            <div class="summary-row"><span>Giảm giá${o.coupon_code ? ` (${esc(o.coupon_code)})` : ''}</span><span class="tabular">-${vnd(o.discount_amount)}</span></div>
+            <div class="summary-row"><span>Phí vận chuyển</span><span class="tabular">${vnd(o.shipping_fee)}</span></div>
+            <div class="summary-total"><span>Tổng thanh toán</span><span class="tabular">${vnd(o.total_amount)}</span></div>
+          </div>
+          ${o.note ? `<p style="margin-top:14px;font-size:12.5px;color:var(--muted)">Ghi chú: ${esc(o.note)}</p>` : ''}
+        </div>`,
+      footHtml: `
+        <button type="button" class="btn btn-outline no-print" onclick="window.Utils.closeModal()">Đóng</button>
+        <button type="button" class="btn btn-primary no-print" onclick="window.print()">In / Lưu PDF</button>`,
+    });
+  };
+
+  return { esc, vnd, assetUrl, ORDER_STATUS, PAY_METHOD, PAY_STATUS, SHIP_METHOD, specLabel, specDisplayVal, formatDateTime, stars, icons, toast, openModal, closeModal, copyText, getBankConfig, buildVietQrInfo, renderBankQrBox, renderVatInfoBlock, openPrintableInvoice };
 })();

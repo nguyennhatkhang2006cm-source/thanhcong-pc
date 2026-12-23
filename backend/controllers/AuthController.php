@@ -17,20 +17,34 @@ class AuthController
     {
         $cartCount = 0;
         $favoriteIds = [];
-        if ($user && ($user['role_name'] ?? '') === 'customer') {
-            $cart = CartService::getCart((int)$user['user_id']);
-            $cartCount = (int)$cart['total_items'];
+        $unreadChat = 0;
+        if ($user) {
             $pdo = Database::getConnection();
-            $f = $pdo->prepare("SELECT product_id FROM favorites WHERE user_id = ?");
-            $f->execute([(int)$user['user_id']]);
-            $favoriteIds = array_map('intval', $f->fetchAll(PDO::FETCH_COLUMN));
+            try {
+                if (($user['role_name'] ?? '') === 'customer') {
+                    $cart = CartService::getCart((int)$user['user_id']);
+                    $cartCount = (int)$cart['total_items'];
+                    $f = $pdo->prepare("SELECT product_id FROM favorites WHERE user_id = ?");
+                    $f->execute([(int)$user['user_id']]);
+                    $favoriteIds = array_map('intval', $f->fetchAll(PDO::FETCH_COLUMN));
+                    $cStmt = $pdo->prepare("SELECT COUNT(*) FROM chat_messages WHERE customer_id = ? AND is_read_by_customer = 0");
+                    $cStmt->execute([(int)$user['user_id']]);
+                    $unreadChat = (int)$cStmt->fetchColumn();
+                } elseif (($user['role_name'] ?? '') === 'admin') {
+                    $unreadChat = (int)$pdo->query("SELECT COUNT(*) FROM chat_messages WHERE is_read_by_admin = 0")->fetchColumn();
+                }
+            } catch (\Throwable $e) {
+                // Bỏ qua nếu bảng chat_messages chưa migrate xong
+            }
         }
         return [
-            'user'         => $user,
-            'csrf_token'   => Security::csrfToken(),
-            'cart_count'   => $cartCount,
-            'favorite_ids' => $favoriteIds,
-            'store_info'   => $GLOBALS['APP_CONFIG']['store_info'] ?? [],
+            'user'              => $user,
+            'csrf_token'        => Security::csrfToken(),
+            'cart_count'        => $cartCount,
+            'favorite_ids'      => $favoriteIds,
+            'unread_chat_count' => $unreadChat,
+            'store_info'        => $GLOBALS['APP_CONFIG']['store_info'] ?? [],
+            'bank_info'         => $GLOBALS['APP_CONFIG']['bank'] ?? [],
         ];
     }
 

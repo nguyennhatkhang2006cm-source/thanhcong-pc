@@ -57,11 +57,7 @@ class OrderController
         $stmt->execute([(int)$user['user_id']]);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as &$r) {
-            $r['subtotal'] = (int)$r['subtotal'];
-            $r['discount_amount'] = (int)$r['discount_amount'];
-            $r['shipping_fee'] = (int)$r['shipping_fee'];
-            $r['total_amount'] = (int)$r['total_amount'];
-            $r['item_qty'] = (int)$r['item_qty'];
+            $r = OrderService::enrichOrderRow($r);
         }
         Response::ok($rows);
     }

@@ -57,6 +57,7 @@ class Database
 
         try {
             self::$instance = new PDO($dsn, $user, $pass, $options);
+            self::$instance->exec("SET time_zone = '+07:00'");
         } catch (PDOException $e) {
             error_log('[DB_ERROR] ' . $e->getMessage());
             $debug = !empty($GLOBALS['APP_CONFIG']['debug']);

@@ -37,17 +37,14 @@ docker compose up -d --build
 
 Truy cập `http://localhost:8080`. Dữ liệu database được lưu lâu dài trong volume `db_data`.
 
-## Kịch bản kiểm thử luồng chính (end-to-end)
+## Kịch bản kiểm thử luồng chính sau khi làm sạch dữ liệu
 
-1. Mở trang chủ, tìm kiếm/lọc danh mục linh kiện.
-2. Nhấp vào Mainboard **ASUS TUF Gaming Z790-PLUS WIFI DDR5** → kiểm tra mục **Linh kiện tương thích gợi ý** hiện đủ tab:
-   - **CPU** khớp socket `LGA1700`
-   - **RAM** khớp chuẩn `DDR5`
-   - **SSD/HDD** hỗ trợ `NVMe M.2` & `SATA III`
-   - **Case** gắn vừa chuẩn `ATX`
-   - **Tản nhiệt** khớp socket `LGA1700`
-3. Nhấp vào VGA **Gigabyte GeForce RTX 4070 SUPER 12GB** → kiểm tra mục PSU chỉ hiện nguồn `>= 700W` còn hàng (`750W`, `850W`), **KHÔNG** hiện `EVGA 900W` (tồn kho `0`).
-4. Đăng nhập `khachhang@thanhcongpc.vn` / `Khach@123456` (bật **Ghi nhớ đăng nhập**).
-5. Thêm nhanh linh kiện vào giỏ hàng → vào giỏ hàng tăng/giảm số lượng → chuyển sang Thanh toán.
-6. Áp mã giảm giá `THANHCONG10` (giảm 10% tối đa 1.500.000₫ cho đơn từ 5.000.000₫) → Đặt hàng.
-7. Đăng xuất, đăng nhập Admin `admin@thanhcongpc.vn` / `Admin@123456` → vào **Quản lý đơn hàng** xác nhận đơn & xem **Thống kê & Doanh thu** cập nhật biểu đồ.
+1. Đăng nhập Admin (`admin@thanhcongpc.vn` / `Admin@123456`) → vào **Quản lý sản phẩm** thêm các linh kiện thật (Mainboard/CPU cùng socket, RAM cùng chuẩn, VGA/PSU cùng mức công suất...).
+2. Mở trang chủ / trang chi tiết sản phẩm → kiểm tra khu vực **Linh kiện tương thích gợi ý** hiển thị đúng các linh kiện vừa tạo còn hàng.
+3. Đăng nhập Khách hàng (`khachhang@thanhcongpc.vn` / `Khach@123456`) → thêm linh kiện vào giỏ hàng → vào Thanh toán.
+4. Kiểm tra phương thức nhận tại cửa hàng (`6, Hùng Vương, Khóm 5, Thành phố Cà Mau`), chọn **Chuyển khoản ngân hàng (VietQR VietinBank)**, bật **Xuất hóa đơn công ty (VAT)** và áp mã giảm giá (ví dụ `THANHCONG10`) → Đặt hàng.
+5. Xác nhận:
+   - Thời gian đặt đơn khớp đúng giờ thực tế Việt Nam (GMT+7).
+   - Mã QR động VietinBank (`102879300672` - `NGUYEN NHAT KHANG`) hiển thị đúng số tiền & nội dung `THANHCONGPC <MA_DON>`.
+   - Có thể mở bản **Xem / In hóa đơn (PDF)** đầy đủ thông tin VAT.
+6. Bấm nút **Hỗ trợ trực tiếp** góc dưới phải để gửi tin nhắn cho Admin → vào Admin `/admin/chat` kiểm tra nhận & phản hồi tin nhắn hai chiều, đồng thời xác nhận đã thanh toán / xác nhận đơn hàng.

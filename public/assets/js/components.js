@@ -195,9 +195,9 @@ window.Components = (() => {
               </ul>
             </div>
             <div>
-              <h4>Liên hệ showroom</h4>
+              <h4>Liên hệ cửa hàng</h4>
               <ul class="footer-links">
-                <li>${esc(s.address || '128 Nguyễn Thị Minh Khai, P. Võ Thị Sáu, Quận 3, TP.HCM')}</li>
+                <li>${esc(s.address || '6, Hùng Vương, Khóm 5, Thành phố Cà Mau')}</li>
                 <li>Hotline: <strong style="color:#fff">${esc(s.hotline || '1900 6868')}</strong></li>
                 <li>Kinh doanh: <a href="tel:0909888999">${esc(s.phone || '0909 888 999')}</a></li>
                 <li>Email: <a href="mailto:${esc(s.email || 'hotro@thanhcongpc.vn')}">${esc(s.email || 'hotro@thanhcongpc.vn')}</a></li>
@@ -212,23 +212,41 @@ window.Components = (() => {
       </footer>
 
       <button type="button" class="support-fab" id="btn-support-toggle" aria-label="Chat hỗ trợ">
-        ${icons.chat}<span>Tư vấn kỹ thuật</span>
+        ${icons.chat}<span>${isAdmin() ? 'Hộp thư khách' : 'Chat hỗ trợ'}</span>
+        <span class="fab-badge" id="chat-fab-badge" style="${(window.AppState.unreadChatCount || 0) > 0 ? '' : 'display:none'}">${window.AppState.unreadChatCount || 0}</span>
       </button>
       <div class="support-popover" id="support-popover" style="display:none">
         <div class="support-popover-head">
           <div>
-            <strong style="display:block;font-size:14.5px">Hỗ trợ Thành Công PC</strong>
-            <span style="font-size:12px;color:#93C5FD">Phản hồi nhanh 08:00 – 21:00</span>
+            <strong style="display:block;font-size:14.5px">${isCustomer() ? 'Trò chuyện với Admin' : 'Hỗ trợ Thành Công PC'}</strong>
+            <span style="font-size:12px;color:#93C5FD">Phản hồi trực tuyến 08:00 – 21:00</span>
           </div>
           <button type="button" class="btn-ghost" id="btn-support-close" style="color:#fff;border:0;padding:4px">${icons.close}</button>
         </div>
-        <div class="support-popover-body">
-          <p style="margin:0 0 12px;color:var(--text-secondary)">Cần kiểm tra tương thích CPU, Mainboard, RAM, VGA và nguồn? Đội ngũ kỹ thuật sẵn sàng hỗ trợ miễn phí.</p>
-          <div style="display:flex;flex-direction:column;gap:8px">
-            <a href="tel:${esc((s.hotline || '19006868').replace(/\s+/g,''))}" class="btn btn-primary btn-block">${icons.phone}Gọi ${esc(s.hotline || '1900 6868')}</a>
-            <a href="build-pc" class="btn btn-soft btn-block" data-link>${icons.spark}Tự động phối cấu hình theo ngân sách</a>
-            <a href="mailto:${esc(s.email || 'hotro@thanhcongpc.vn')}" class="btn btn-outline btn-block">Email: ${esc(s.email || 'hotro@thanhcongpc.vn')}</a>
-          </div>
+        <div class="support-popover-body" id="support-popover-body">
+          ${isCustomer() ? `
+            <div class="chat-messages" id="cust-chat-messages">
+              <div style="text-align:center;color:var(--muted);font-size:12.5px;margin:auto">Đang tải lịch sử trò chuyện...</div>
+            </div>
+            <form class="chat-form" id="cust-chat-form">
+              <input class="input" id="cust-chat-input" placeholder="Nhập tin nhắn gửi Admin..." maxlength="2000" required autocomplete="off">
+              <button type="submit" class="btn btn-primary btn-sm">Gửi</button>
+            </form>
+            <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:12px;color:var(--muted)">
+              <a href="tel:${esc((s.hotline || '19006868').replace(/\s+/g,''))}">Hotline: ${esc(s.hotline || '1900 6868')}</a>
+              <a href="build-pc" data-link style="color:var(--primary);font-weight:600">Build PC tự động</a>
+            </div>
+          ` : isAdmin() ? `
+            <p style="margin:0 0 12px;color:var(--text-secondary)">Bạn đang đăng nhập bằng tài khoản Quản trị viên. Mở hộp thư để xem và trả lời tin nhắn từ khách hàng.</p>
+            <a href="admin/chat" class="btn btn-primary btn-block" data-link>${icons.chat}Mở hộp thư khách hàng</a>
+          ` : `
+            <p style="margin:0 0 12px;color:var(--text-secondary)">Đăng nhập bằng tài khoản khách hàng để nhắn tin trực tiếp với Admin và lưu lịch sử hội thoại.</p>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              <a href="dang-nhap" class="btn btn-primary btn-block" data-link>${icons.chat}Đăng nhập để chat với Admin</a>
+              <a href="tel:${esc((s.hotline || '19006868').replace(/\s+/g,''))}" class="btn btn-soft btn-block">${icons.phone}Gọi ${esc(s.hotline || '1900 6868')}</a>
+              <a href="build-pc" class="btn btn-outline btn-block" data-link>${icons.spark}Tự động phối cấu hình theo ngân sách</a>
+            </div>
+          `}
         </div>
       </div>
     `;

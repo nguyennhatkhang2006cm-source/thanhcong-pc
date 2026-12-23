@@ -594,7 +594,7 @@ button { cursor: pointer; }
 .specs-editor-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-bottom: 8px; }
 
 /* Footer */
-.site-footer { background: var(--obsidian); color: rgba(255,255,255,0.78); padding: 48px 0 24px; margin-top: 48px; }
+.site-footer { background: var(--obsidian); color: rgba(255,255,255,0.78); padding: 48px 0 84px; margin-top: 48px; }
 .footer-grid { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1.1fr; gap: 32px; padding-bottom: 32px; border-bottom: 1px solid rgba(255,255,255,0.10); }
 .site-footer h4 { color: #fff; font-size: 14.5px; margin: 0 0 14px; font-weight: 700; }
 .footer-links { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 9px; font-size: 13.5px; }
@@ -610,13 +610,95 @@ button { cursor: pointer; }
 }
 .support-fab svg { width: 18px; height: 18px; flex-shrink: 0; }
 .support-fab:hover { background: var(--primary-hover); }
-.support-popover {
-  position: fixed; right: 20px; bottom: 78px; width: 320px; max-width: calc(100vw - 40px); z-index: 85;
-  background: #fff; border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); overflow: hidden;
+.support-fab .fab-badge {
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px;
+  background: var(--danger); color: #fff; font-size: 11px; font-weight: 700;
+  display: inline-grid; place-items: center;
 }
-.support-popover-head { background: var(--obsidian); color: #fff; padding: 16px 18px; display: flex; justify-content: space-between; align-items: center; }
+.support-popover {
+  position: fixed; right: 20px; bottom: 78px; width: 370px; max-width: calc(100vw - 32px); z-index: 85;
+  background: #fff; border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-md); overflow: hidden;
+  display: flex; flex-direction: column;
+}
+.support-popover-head { background: var(--obsidian); color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; }
 .support-popover-head svg { width: 18px; height: 18px; }
-.support-popover-body { padding: 16px 18px; font-size: 13.5px; }
+.support-popover-body { padding: 14px 16px; font-size: 13.5px; }
+
+/* VietQR Payment Box */
+.qr-payment-box {
+  margin-top: 14px; border: 1.5px solid var(--primary-soft-border); background: #F8FBFF;
+  border-radius: var(--radius-lg); padding: 18px;
+  display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 18px; align-items: center;
+}
+.qr-img-card {
+  background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 10px;
+  text-align: center; box-shadow: var(--shadow-xs);
+}
+.qr-img-card img { width: 100%; max-width: 180px; margin: 0 auto; border-radius: 6px; }
+.qr-details-list { display: flex; flex-direction: column; gap: 8px; }
+.qr-detail-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 7px 10px; background: #fff; border: 1px solid var(--border); border-radius: 8px; font-size: 13px;
+}
+.qr-detail-row span { color: var(--muted); }
+.qr-detail-row strong { color: var(--obsidian); word-break: break-word; }
+
+/* VAT Invoice Box & Printable Sheet */
+.vat-panel {
+  margin-top: 14px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-alt);
+}
+.invoice-sheet {
+  background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 26px; color: #0F172A;
+}
+.invoice-head {
+  display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding-bottom: 16px; border-bottom: 2px solid var(--obsidian); margin-bottom: 18px;
+}
+
+/* Chat Customer & Admin */
+.chat-messages {
+  height: 290px; overflow-y: auto; display: flex; flex-direction: column; gap: 9px;
+  padding: 12px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px;
+}
+.chat-bubble {
+  max-width: 82%; padding: 9px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.45; word-break: break-word;
+}
+.chat-bubble.mine { align-self: flex-end; background: var(--primary); color: #fff; border-bottom-right-radius: 4px; }
+.chat-bubble.theirs { align-self: flex-start; background: #fff; border: 1px solid var(--border); color: var(--text); border-bottom-left-radius: 4px; }
+.chat-meta { font-size: 11px; opacity: 0.78; margin-top: 4px; display: flex; justify-content: space-between; gap: 8px; }
+.chat-form { display: flex; gap: 8px; }
+.chat-form input { flex: 1; min-width: 0; }
+
+.admin-chat-grid {
+  display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 16px; align-items: stretch; min-height: 540px;
+}
+.chat-thread-list {
+  background: #fff; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow-y: auto; max-height: 620px;
+}
+.chat-thread-item {
+  width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--border); background: #fff;
+  padding: 13px 15px; display: flex; flex-direction: column; gap: 4px; transition: background 0.14s;
+}
+.chat-thread-item:hover { background: var(--surface-alt); }
+.chat-thread-item.active { background: var(--primary-soft); border-left: 3px solid var(--primary); }
+.chat-thread-panel {
+  background: #fff; border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px;
+  display: flex; flex-direction: column;
+}
+.chat-thread-panel .chat-messages { flex: 1; height: 420px; }
+
+@media (max-width: 760px) {
+  .qr-payment-box { grid-template-columns: 1fr; }
+  .admin-chat-grid { grid-template-columns: 1fr; }
+}
+
+@media print {
+  body * { visibility: hidden !important; }
+  #modal-root, #modal-root * { visibility: visible !important; }
+  .modal-backdrop { position: static !important; background: #fff !important; padding: 0 !important; }
+  .modal-box { box-shadow: none !important; max-height: none !important; width: 100% !important; max-width: 100% !important; }
+  .modal-head, .modal-foot, .no-print { display: none !important; }
+}
 
 /* Toasts & Modals */
 .toast-root { position: fixed; top: 20px; right: 20px; z-index: 200; display: flex; flex-direction: column; gap: 8px; max-width: 360px; }

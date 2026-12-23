@@ -71,6 +71,63 @@ class OrderService
         ];
     }
 
+    public static function buildBankTransferInfo(string $orderCode, int $amount, ?string $transferContent = null): array
+    {
+        $bank = $GLOBALS['APP_CONFIG']['bank'] ?? [];
+        $bankName = (string)($bank['bank_name'] ?? 'VietinBank (CN Cà Mau - PGD Đề Thám)');
+        $bankBin = (string)($bank['bank_bin'] ?? '970415');
+        $bankCode = (string)($bank['bank_code'] ?? 'ICB');
+        $accountNo = (string)($bank['account_no'] ?? '102879300672');
+        $accountName = (string)($bank['account_name'] ?? 'NGUYEN NHAT KHANG');
+        $prefix = trim((string)($bank['transfer_prefix'] ?? 'THANHCONGPC'));
+        $template = trim((string)($bank['qr_template'] ?? 'compact2'));
+
+        $content = trim((string)($transferContent ?: trim($prefix . ' ' . $orderCode)));
+        $qrUrl = sprintf(
+            'https://img.vietqr.io/image/%s-%s-%s.png?amount=%d&addInfo=%s&accountName=%s',
+            rawurlencode($bankBin),
+            rawurlencode($accountNo),
+            rawurlencode($template),
+            max(0, $amount),
+            rawurlencode($content),
+            rawurlencode($accountName)
+        );
+
+        return [
+            'bank_name'        => $bankName,
+            'bank_bin'         => $bankBin,
+            'bank_code'        => $bankCode,
+            'account_no'       => $accountNo,
+            'account_name'     => $accountName,
+            'transfer_content' => $content,
+            'amount'           => max(0, $amount),
+            'qr_url'           => $qrUrl,
+        ];
+    }
+
+    public static function enrichOrderRow(array $order): array
+    {
+        $order['subtotal'] = (int)$order['subtotal'];
+        $order['discount_amount'] = (int)$order['discount_amount'];
+        $order['shipping_fee'] = (int)$order['shipping_fee'];
+        $order['total_amount'] = (int)$order['total_amount'];
+        $order['need_vat_invoice'] = (int)($order['need_vat_invoice'] ?? 0);
+        if (isset($order['item_qty'])) {
+            $order['item_qty'] = (int)$order['item_qty'];
+        }
+        $pm = (string)($order['payment_method'] ?? 'cod');
+        if ($pm !== 'cod') {
+            $order['bank_info'] = self::buildBankTransferInfo(
+                (string)$order['order_code'],
+                $order['total_amount'],
+                $order['transfer_content'] ?? null
+            );
+        } else {
+            $order['bank_info'] = null;
+        }
+        return $order;
+    }
+
     public static function createOrder(int $userId, array $input): array
     {
         $name = trim((string)($input['customer_name'] ?? ''));
@@ -81,6 +138,12 @@ class OrderService
         $paymentMethod = (string)($input['payment_method'] ?? 'cod');
         $couponCode = strtoupper(trim((string)($input['coupon_code'] ?? '')));
 
+        $needVat = !empty($input['need_vat_invoice']) ? 1 : 0;
+        $vatCompany = $needVat ? trim((string)($input['vat_company_name'] ?? '')) : null;
+        $vatTaxCode = $needVat ? preg_replace('/\s+/', '', trim((string)($input['vat_tax_code'] ?? ''))) : null;
+        $vatAddress = $needVat ? trim((string)($input['vat_company_address'] ?? '')) : null;
+        $vatEmail = $needVat ? strtolower(trim((string)($input['vat_email'] ?? ''))) : null;
+
         if ($name === '' || mb_strlen($name) < 2) {
             throw new RuntimeException('Vui lòng nhập họ tên người nhận hợp lệ.');
         }
@@ -89,6 +152,20 @@ class OrderService
         }
         if ($address === '' || mb_strlen($address) < 8) {
             throw new RuntimeException('Vui lòng nhập địa chỉ giao hàng chi tiết.');
+        }
+        if ($needVat) {
+            if (mb_strlen((string)$vatCompany) < 3) {
+                throw new RuntimeException('Vui lòng nhập Tên công ty xuất hóa đơn VAT.');
+            }
+            if (!preg_match('/^[0-9]{10}(-[0-9]{3})?$/', (string)$vatTaxCode)) {
+                throw new RuntimeException('Mã số thuế công ty không hợp lệ (10 số hoặc 10-3 số).');
+            }
+            if (mb_strlen((string)$vatAddress) < 6) {
+                throw new RuntimeException('Vui lòng nhập Địa chỉ công ty xuất hóa đơn VAT.');
+            }
+            if (!filter_var((string)$vatEmail, FILTER_VALIDATE_EMAIL)) {
+                throw new RuntimeException('Email nhận hóa đơn VAT không hợp lệ.');
+            }
         }
         if (!in_array($shippingMethod, ['standard', 'express', 'pickup'], true)) {
             $shippingMethod = 'standard';
@@ -158,13 +235,27 @@ class OrderService
 
             $shippingFee = self::calculateShippingFee($shippingMethod, $subtotal);
             $totalAmount = max(0, $subtotal - $discountAmount + $shippingFee);
+
+            // Đồng bộ tuyệt đối giờ Việt Nam (Asia/Ho_Chi_Minh) giữa mã đơn và thời gian lưu DB
+            $nowVn = date('Y-m-d H:i:s');
             $orderCode = 'TC' . date('YmdHis') . random_int(10, 99);
+            $bankPrefix = trim((string)($GLOBALS['APP_CONFIG']['bank']['transfer_prefix'] ?? 'THANHCONGPC'));
+            $transferContent = $paymentMethod === 'cod' ? null : trim($bankPrefix . ' ' . $orderCode);
 
             $oIns = $pdo->prepare(
-                "INSERT INTO orders (order_code, user_id, coupon_id, coupon_code, customer_name, customer_phone, shipping_address, note, shipping_method, shipping_fee, subtotal, discount_amount, total_amount, status)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')"
+                "INSERT INTO orders (
+                    order_code, user_id, coupon_id, coupon_code, customer_name, customer_phone, shipping_address, note,
+                    shipping_method, shipping_fee, subtotal, discount_amount, total_amount,
+                    need_vat_invoice, vat_company_name, vat_tax_code, vat_company_address, vat_email, transfer_content,
+                    status, created_at, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)"
             );
-            $oIns->execute([$orderCode, $userId, $couponId, $appliedCode, $name, $phone, $address, $note, $shippingMethod, $shippingFee, $subtotal, $discountAmount, $totalAmount]);
+            $oIns->execute([
+                $orderCode, $userId, $couponId, $appliedCode, $name, $phone, $address, $note,
+                $shippingMethod, $shippingFee, $subtotal, $discountAmount, $totalAmount,
+                $needVat, $vatCompany, $vatTaxCode, $vatAddress, $vatEmail, $transferContent,
+                $nowVn, $nowVn,
+            ]);
             $orderId = (int)$pdo->lastInsertId();
 
             $dIns = $pdo->prepare(
@@ -178,11 +269,11 @@ class OrderService
             }
 
             // Tạo thông tin thanh toán (mặc định unpaid cho đến khi thanh toán hoặc giao hàng COD)
-            $pRef = $paymentMethod === 'cod' ? null : 'PAY-' . $orderCode;
+            $pRef = $paymentMethod === 'cod' ? null : $transferContent;
             $pdo->prepare(
-                "INSERT INTO payments (order_id, method, status, amount, transaction_ref)
-                 VALUES (?, ?, 'unpaid', ?, ?)"
-            )->execute([$orderId, $paymentMethod, $totalAmount, $pRef]);
+                "INSERT INTO payments (order_id, method, status, amount, transaction_ref, created_at, updated_at)
+                 VALUES (?, ?, 'unpaid', ?, ?, ?, ?)"
+            )->execute([$orderId, $paymentMethod, $totalAmount, $pRef, $nowVn, $nowVn]);
 
             // Xóa giỏ hàng
             $pdo->prepare("DELETE FROM cart_details WHERE cart_id = ?")->execute([$cartId]);
@@ -225,11 +316,7 @@ class OrderService
         );
         $itemsStmt->execute([$orderId]);
         $order['items'] = $itemsStmt->fetchAll(PDO::FETCH_ASSOC);
-        $order['subtotal'] = (int)$order['subtotal'];
-        $order['discount_amount'] = (int)$order['discount_amount'];
-        $order['shipping_fee'] = (int)$order['shipping_fee'];
-        $order['total_amount'] = (int)$order['total_amount'];
-        return $order;
+        return self::enrichOrderRow($order);
     }
 
     public static function cancelOrder(int $orderId, ?int $userId, bool $isAdmin, string $reason = ''): array
@@ -275,8 +362,9 @@ class OrderService
             }
 
             $finalReason = $reason !== '' ? $reason : ($isAdmin ? 'Admin hủy đơn' : 'Khách hàng chủ động hủy đơn');
-            $pdo->prepare("UPDATE orders SET status = 'cancelled', cancel_reason = ? WHERE order_id = ?")
-                ->execute([$finalReason, $orderId]);
+            $nowVn = date('Y-m-d H:i:s');
+            $pdo->prepare("UPDATE orders SET status = 'cancelled', cancel_reason = ?, updated_at = ? WHERE order_id = ?")
+                ->execute([$finalReason, $nowVn, $orderId]);
             $pdo->prepare("UPDATE payments SET status = IF(status = 'paid', 'refunded', 'unpaid') WHERE order_id = ?")
                 ->execute([$orderId]);
 

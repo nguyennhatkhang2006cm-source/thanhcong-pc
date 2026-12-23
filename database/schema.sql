@@ -10,6 +10,8 @@ SET time_zone = '+07:00';
 SET FOREIGN_KEY_CHECKS = 0;
 
 -- 1. Roles (Quyền người dùng)
+DROP TABLE IF EXISTS system_migrations;
+DROP TABLE IF EXISTS chat_messages;
 DROP TABLE IF EXISTS compatibility_rules;
 DROP TABLE IF EXISTS product_specs;
 DROP TABLE IF EXISTS favorites;
@@ -176,6 +178,12 @@ CREATE TABLE orders (
     subtotal DECIMAL(15,0) NOT NULL,
     discount_amount DECIMAL(15,0) NOT NULL DEFAULT 0,
     total_amount DECIMAL(15,0) NOT NULL,
+    need_vat_invoice TINYINT(1) NOT NULL DEFAULT 0,
+    vat_company_name VARCHAR(255) NULL,
+    vat_tax_code VARCHAR(50) NULL,
+    vat_company_address VARCHAR(500) NULL,
+    vat_email VARCHAR(190) NULL,
+    transfer_content VARCHAR(120) NULL,
     status ENUM('pending', 'confirmed', 'shipping', 'delivered', 'cancelled') NOT NULL DEFAULT 'pending',
     cancel_reason VARCHAR(500) NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -266,6 +274,28 @@ CREATE TABLE compatibility_rules (
     INDEX idx_compat_source (source_category_id),
     CONSTRAINT fk_compat_source_cat FOREIGN KEY (source_category_id) REFERENCES categories(category_id) ON DELETE CASCADE,
     CONSTRAINT fk_compat_target_cat FOREIGN KEY (target_category_id) REFERENCES categories(category_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 16. ChatMessages (Hỗ trợ trò chuyện trực tiếp Khách hàng <-> Admin)
+CREATE TABLE chat_messages (
+    message_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    customer_id INT UNSIGNED NOT NULL,
+    sender_id INT UNSIGNED NOT NULL,
+    sender_role ENUM('customer', 'admin') NOT NULL,
+    message TEXT NOT NULL,
+    is_read_by_customer TINYINT(1) NOT NULL DEFAULT 0,
+    is_read_by_admin TINYINT(1) NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_chat_customer_time (customer_id, created_at, message_id),
+    INDEX idx_chat_unread_admin (is_read_by_admin, customer_id),
+    CONSTRAINT fk_chat_customer FOREIGN KEY (customer_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    CONSTRAINT fk_chat_sender FOREIGN KEY (sender_id) REFERENCES users(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 17. SystemMigrations (Đánh dấu migration đã chạy an toàn trên Cloud DB)
+CREATE TABLE system_migrations (
+    migration_key VARCHAR(120) PRIMARY KEY,
+    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;

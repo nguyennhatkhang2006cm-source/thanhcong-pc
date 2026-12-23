@@ -1,6 +1,7 @@
-/* Toàn bộ phân hệ Quản trị viên (Admin 4.1 – 4.7) */
+/* Toàn bộ phân hệ Quản trị viên (Admin 4.1 – 4.7 + Chat hỗ trợ) */
 window.AdminPages = (() => {
-  const { esc, vnd, assetUrl, ORDER_STATUS, PAY_METHOD, PAY_STATUS, formatDateTime, icons, toast, openModal, closeModal } = window.Utils;
+  const { esc, vnd, assetUrl, ORDER_STATUS, PAY_METHOD, PAY_STATUS, formatDateTime, icons, toast, openModal, closeModal, renderBankQrBox, renderVatInfoBlock, openPrintableInvoice } = window.Utils;
+  let adminChatTimer = null;
 
   const MENU = [
     { path: '/admin',            label: 'Thống kê & Doanh thu', icon: icons.chart },
@@ -10,9 +11,11 @@ window.AdminPages = (() => {
     { path: '/admin/customers',  label: 'Khách hàng',           icon: icons.users },
     { path: '/admin/coupons',    label: 'Khuyến mãi / Coupon',  icon: icons.tag },
     { path: '/admin/rules',      label: 'Quy tắc tương thích',  icon: icons.link },
+    { path: '/admin/chat',       label: 'Tin nhắn hỗ trợ',      icon: icons.chat },
   ];
 
   function layout(activePath, title, bodyHtml, headerExtra = '') {
+    const unread = window.AppState.unreadChatCount || 0;
     return `
       <div class="admin-shell">
         <aside class="admin-sidebar">
@@ -20,7 +23,12 @@ window.AdminPages = (() => {
             <div class="logo-mark" style="width:36px;height:36px;background:#0062E3">TC</div>
             <div><strong>Thành Công PC</strong><span>Quản trị hệ thống</span></div>
           </div>
-          ${MENU.map((m) => `<a href="${m.path.slice(1)}" class="admin-nav-btn ${activePath === m.path ? 'active' : ''}" data-link>${m.icon}<span>${esc(m.label)}</span></a>`).join('')}
+          ${MENU.map((m) => `
+            <a href="${m.path.slice(1)}" class="admin-nav-btn ${activePath === m.path ? 'active' : ''}" data-link>
+              ${m.icon}
+              <span style="flex:1">${esc(m.label)}</span>
+              ${m.path === '/admin/chat' && unread > 0 ? `<span class="badge badge-danger" style="padding:2px 7px;font-size:11px">${unread}</span>` : ''}
+            </a>`).join('')}
           <div class="admin-sidebar-foot">
             <a href="./" class="admin-nav-btn" data-link>${icons.spark}<span>Xem trang khách hàng</span></a>
             <button type="button" class="admin-nav-btn" id="admin-logout">${icons.logout}<span>Đăng xuất</span></button>
@@ -393,14 +401,14 @@ window.AdminPages = (() => {
       </div>
       <div class="panel table-wrap">
         <table class="data-table">
-          <thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Ngày đặt</th><th>Tổng tiền</th><th>Thanh toán</th><th>Trạng thái</th><th style="text-align:right">Cập nhật</th></tr></thead>
+          <thead><tr><th>Mã đơn</th><th>Khách hàng</th><th>Ngày đặt (GMT+7)</th><th>Tổng tiền</th><th>Thanh toán</th><th>Trạng thái</th><th style="text-align:right">Cập nhật</th></tr></thead>
           <tbody>
-            ${list.map((o) => {
+            ${list.length ? list.map((o) => {
               const st = ORDER_STATUS[o.status] || { label: o.status, cls: 'badge-neutral' };
               const ps = PAY_STATUS[o.payment_status] || { label: '—', cls: 'badge-neutral' };
               return `
                 <tr>
-                  <td class="mono"><strong>${esc(o.order_code)}</strong></td>
+                  <td class="mono"><strong>${esc(o.order_code)}</strong>${Number(o.need_vat_invoice) ? ` <span class="badge badge-primary" style="font-size:10.5px">VAT</span>` : ''}</td>
                   <td><strong>${esc(o.customer_name)}</strong><div style="font-size:12px;color:var(--muted)">${esc(o.customer_phone)}</div></td>
                   <td>${esc(formatDateTime(o.created_at))}</td>
                   <td class="tabular"><strong>${vnd(o.total_amount)}</strong></td>
@@ -410,7 +418,7 @@ window.AdminPages = (() => {
                     <button type="button" class="btn btn-soft btn-sm" data-aord="${o.order_id}">Chi tiết / Xử lý</button>
                   </td>
                 </tr>`;
-            }).join('')}
+            }).join('') : `<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:32px">Chưa có đơn hàng nào.</td></tr>`}
           </tbody>
         </table>
       </div>`);
@@ -426,21 +434,41 @@ window.AdminPages = (() => {
           bodyHtml: `
             <div class="info-kv-grid" style="margin-bottom:16px">
               <div class="info-kv"><span>Khách hàng</span><strong>${esc(o.customer_name)} (${esc(o.customer_phone)})</strong></div>
-              <div class="info-kv"><span>Email</span><strong>${esc(o.user_email || '—')}</strong></div>
+              <div class="info-kv"><span>Ngày đặt (GMT+7)</span><strong>${esc(formatDateTime(o.created_at))}</strong></div>
               <div class="info-kv"><span>Địa chỉ giao</span><strong>${esc(o.shipping_address)}</strong></div>
               <div class="info-kv"><span>Thanh toán</span><strong>${esc(PAY_METHOD[o.payment_method] || o.payment_method)} • ${esc(PAY_STATUS[o.payment_status]?.label || '')}</strong></div>
             </div>
-            <table class="data-table" style="margin-bottom:16px">
+            ${o.bank_info ? renderBankQrBox(o.bank_info, o.payment_status) : ''}
+            ${renderVatInfoBlock(o)}
+            <table class="data-table" style="margin:14px 0 16px">
               <thead><tr><th>Sản phẩm</th><th>SL</th><th style="text-align:right">Thành tiền</th></tr></thead>
               <tbody>${o.items.map((it) => `<tr><td>${esc(it.product_name)} <span class="mono" style="color:var(--muted)">(${esc(it.product_sku)})</span></td><td>${it.quantity}</td><td style="text-align:right" class="tabular">${vnd(it.line_total)}</td></tr>`).join('')}</tbody>
             </table>
             <div style="text-align:right;font-size:17px;margin-bottom:18px">Tổng cộng: <strong class="tabular" style="color:var(--primary)">${vnd(o.total_amount)}</strong></div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
-              ${o.status === 'pending' ? `<button type="button" class="btn btn-primary" data-setst="confirmed">Xác nhận đơn</button>` : ''}
-              ${o.status === 'confirmed' ? `<button type="button" class="btn btn-primary" data-setst="shipping">Chuyển sang Đang giao</button>` : ''}
-              ${(o.status === 'shipping' || o.status === 'confirmed') ? `<button type="button" class="btn btn-success" data-setst="delivered">Xác nhận giao thành công</button>` : ''}
-              ${o.status !== 'delivered' && o.status !== 'cancelled' ? `<button type="button" class="btn btn-danger" data-setst="cancelled">Hủy đơn hàng</button>` : ''}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center">
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-soft" id="btn-adm-print-inv">Xem / In hóa đơn (PDF)</button>
+                ${o.payment_status !== 'paid' && o.status !== 'cancelled' ? `<button type="button" class="btn btn-success" data-setpay="paid">Xác nhận đã thanh toán</button>` : ''}
+                ${o.payment_status === 'paid' && o.status !== 'cancelled' ? `<button type="button" class="btn btn-outline btn-sm" data-setpay="unpaid">Đánh dấu chưa TT</button>` : ''}
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                ${o.status === 'pending' ? `<button type="button" class="btn btn-primary" data-setst="confirmed">Xác nhận đơn</button>` : ''}
+                ${o.status === 'confirmed' ? `<button type="button" class="btn btn-primary" data-setst="shipping">Chuyển sang Đang giao</button>` : ''}
+                ${(o.status === 'shipping' || o.status === 'confirmed') ? `<button type="button" class="btn btn-success" data-setst="delivered">Xác nhận giao thành công</button>` : ''}
+                ${o.status !== 'delivered' && o.status !== 'cancelled' ? `<button type="button" class="btn btn-danger" data-setst="cancelled">Hủy đơn hàng</button>` : ''}
+              </div>
             </div>`,
+        });
+        m.el.querySelector('#btn-adm-print-inv').onclick = () => openPrintableInvoice(o);
+        m.el.querySelectorAll('[data-setpay]').forEach((pb) => {
+          pb.onclick = async () => {
+            try {
+              await window.Api.put(`api/admin/orders/${o.order_id}/payment`, { payment_status: pb.dataset.setpay });
+              closeModal();
+              toast('Đã cập nhật trạng thái thanh toán!', 'success');
+              orders(root, filterStatus);
+            } catch (err) { toast(err.message, 'error'); }
+          };
         });
         m.el.querySelectorAll('[data-setst]').forEach((sb) => {
           sb.onclick = async () => {
@@ -656,13 +684,113 @@ window.AdminPages = (() => {
     });
   }
 
+  async function chat(root, selectedCustomerId = 0) {
+    if (adminChatTimer) { clearInterval(adminChatTimer); adminChatTimer = null; }
+    const tRes = await window.Api.get('api/admin/chat/threads');
+    const threads = tRes.data.threads || [];
+    window.AppState.unreadChatCount = tRes.data.total_unread || 0;
+    let activeCid = selectedCustomerId || (threads[0] ? threads[0].customer_id : 0);
+
+    root.innerHTML = layout('/admin/chat', 'Tin nhắn hỗ trợ khách hàng', `
+      <div class="admin-chat-grid">
+        <div class="chat-thread-list" id="adm-thread-list">
+          ${threads.length ? threads.map((t) => `
+            <button type="button" class="chat-thread-item ${Number(t.customer_id) === Number(activeCid) ? 'active' : ''}" data-cid="${t.customer_id}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <strong>${esc(t.full_name)}</strong>
+                ${t.unread_count > 0 ? `<span class="badge badge-danger" style="padding:2px 7px;font-size:11px">${t.unread_count}</span>` : ''}
+              </div>
+              <div style="font-size:12px;color:var(--muted)">${esc(t.email)}</div>
+              <div style="font-size:12.5px;color:var(--text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+                ${t.last_message ? `${t.last_sender_role === 'admin' ? 'Bạn: ' : ''}${esc(t.last_message)}` : '<em>Chưa có tin nhắn</em>'}
+              </div>
+            </button>`).join('') : `<div style="padding:24px;text-align:center;color:var(--muted)">Chưa có tài khoản khách hàng nào.</div>`}
+        </div>
+        <div class="chat-thread-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;border-bottom:1px solid var(--border);margin-bottom:12px">
+            <strong id="adm-chat-title">Chọn khách hàng để trò chuyện</strong>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-adm-chat-refresh">${icons.refresh}Làm mới</button>
+          </div>
+          <div class="chat-messages" id="adm-chat-messages">
+            <div style="text-align:center;color:var(--muted);margin:auto">Chọn một khách hàng ở cột trái để xem hội thoại.</div>
+          </div>
+          <form class="chat-form" id="adm-chat-form">
+            <input class="input" id="adm-chat-input" placeholder="Nhập phản hồi gửi khách hàng..." maxlength="2000" required autocomplete="off" ${activeCid ? '' : 'disabled'}>
+            <button type="submit" class="btn btn-primary" ${activeCid ? '' : 'disabled'}>Gửi phản hồi</button>
+          </form>
+        </div>
+      </div>`);
+    bindAdminShell(root);
+
+    const loadThread = async (cid) => {
+      if (!cid) return;
+      activeCid = Number(cid);
+      const t = threads.find((x) => Number(x.customer_id) === activeCid);
+      const titleEl = root.querySelector('#adm-chat-title');
+      if (titleEl && t) titleEl.textContent = `${t.full_name} (${t.email})`;
+      root.querySelectorAll('.chat-thread-item').forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.cid) === activeCid));
+      const mRes = await window.Api.get(`api/admin/chat/threads/${activeCid}`);
+      const msgs = mRes.data.messages || [];
+      const box = root.querySelector('#adm-chat-messages');
+      if (!box) return;
+      if (!msgs.length) {
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);margin:auto">Chưa có tin nhắn nào với khách hàng này.</div>`;
+      } else {
+        box.innerHTML = msgs.map((m) => {
+          const mine = m.sender_role === 'admin';
+          const status = mine ? (Number(m.is_read_by_customer) ? 'Khách đã xem' : 'Đã gửi') : (t ? t.full_name : 'Khách');
+          return `
+            <div class="chat-bubble ${mine ? 'mine' : 'theirs'}">
+              <div>${esc(m.message).replace(/\n/g, '<br>')}</div>
+              <div class="chat-meta"><span>${esc(status)}</span><span>${esc(formatDateTime(m.created_at))}</span></div>
+            </div>`;
+        }).join('');
+        box.scrollTop = box.scrollHeight;
+      }
+    };
+
+    root.querySelectorAll('.chat-thread-item').forEach((btn) => {
+      btn.onclick = () => loadThread(btn.dataset.cid);
+    });
+    root.querySelector('#btn-adm-chat-refresh').onclick = () => chat(root, activeCid);
+
+    const form = root.querySelector('#adm-chat-form');
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!activeCid) return;
+      const inp = root.querySelector('#adm-chat-input');
+      const msg = inp.value.trim();
+      if (!msg) return;
+      inp.disabled = true;
+      try {
+        await window.Api.post(`api/admin/chat/threads/${activeCid}`, { message: msg });
+        inp.value = '';
+        await loadThread(activeCid);
+      } catch (err) { toast(err.message, 'error'); }
+      finally { inp.disabled = false; inp.focus(); }
+    };
+
+    if (activeCid) await loadThread(activeCid);
+
+    adminChatTimer = setInterval(() => {
+      if (!document.getElementById('adm-chat-messages')) {
+        clearInterval(adminChatTimer);
+        adminChatTimer = null;
+        return;
+      }
+      if (activeCid) loadThread(activeCid).catch(() => {});
+    }, 5000);
+  }
+
   async function render(root, path) {
+    if (adminChatTimer) { clearInterval(adminChatTimer); adminChatTimer = null; }
     if (path === '/admin/products') await products(root);
     else if (path === '/admin/categories') await categories(root);
     else if (path === '/admin/orders') await orders(root);
     else if (path === '/admin/customers') await customers(root);
     else if (path === '/admin/coupons') await coupons(root);
     else if (path === '/admin/rules') await rules(root);
+    else if (path === '/admin/chat') await chat(root);
     else await dashboard(root);
   }
 

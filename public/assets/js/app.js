@@ -3,14 +3,18 @@ window.AppState = {
   user: null,
   cartCount: 0,
   favoriteIds: [],
+  unreadChatCount: 0,
   categories: [],
   store: (window.__APP_CONFIG__ && window.__APP_CONFIG__.store) || {},
+  bank: (window.__APP_CONFIG__ && window.__APP_CONFIG__.bank) || {},
   compareIds: JSON.parse(localStorage.getItem('tc_compare_ids') || '[]'),
   pendingCoupon: null,
 };
 
 window.App = (() => {
-  const { toast } = window.Utils;
+  const { esc, formatDateTime, toast } = window.Utils;
+  let chatPollTimer = null;
+  let unreadPollTimer = null;
 
   const basePath = () => ((window.__APP_CONFIG__ && window.__APP_CONFIG__.basePath) || '').replace(/\/+$/, '');
 
@@ -28,6 +32,12 @@ window.App = (() => {
       badge.textContent = String(window.AppState.cartCount || 0);
       badge.style.display = window.AppState.cartCount > 0 ? '' : 'none';
     }
+    const chatBadge = document.getElementById('chat-fab-badge');
+    if (chatBadge) {
+      const cnt = window.AppState.unreadChatCount || 0;
+      chatBadge.textContent = String(cnt);
+      chatBadge.style.display = cnt > 0 ? '' : 'none';
+    }
   }
 
   async function refreshSession() {
@@ -36,7 +46,9 @@ window.App = (() => {
     window.AppState.user = d.user || null;
     window.AppState.cartCount = d.cart_count || 0;
     window.AppState.favoriteIds = d.favorite_ids || [];
+    window.AppState.unreadChatCount = d.unread_chat_count || 0;
     if (d.store_info) window.AppState.store = d.store_info;
+    if (d.bank_info) window.AppState.bank = d.bank_info;
     return d;
   }
 
@@ -49,7 +61,31 @@ window.App = (() => {
     render();
   }
 
+  function renderChatMessages(container, messages) {
+    if (!container) return;
+    if (!messages.length) {
+      container.innerHTML = `<div style="text-align:center;color:var(--muted);font-size:12.5px;margin:auto">Chưa có tin nhắn nào. Hãy nhắn cho Thành Công PC để được tư vấn ngay!</div>`;
+      return;
+    }
+    const wasAtBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 40;
+    container.innerHTML = messages.map((m) => {
+      const mine = m.sender_role === 'customer';
+      const statusText = mine ? (Number(m.is_read_by_admin) ? 'Admin đã xem' : 'Đã gửi') : 'Admin';
+      return `
+        <div class="chat-bubble ${mine ? 'mine' : 'theirs'}">
+          <div>${esc(m.message).replace(/\n/g, '<br>')}</div>
+          <div class="chat-meta"><span>${esc(statusText)}</span><span>${esc(formatDateTime(m.created_at))}</span></div>
+        </div>`;
+    }).join('');
+    if (wasAtBottom || messages.length <= 8) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }
+
   function bindShellEvents() {
+    if (chatPollTimer) { clearInterval(chatPollTimer); chatPollTimer = null; }
+    if (unreadPollTimer) { clearInterval(unreadPollTimer); unreadPollTimer = null; }
+
     // Search
     const searchForm = document.getElementById('global-search-form');
     if (searchForm) {
@@ -80,6 +116,7 @@ window.App = (() => {
           window.AppState.user = null;
           window.AppState.cartCount = 0;
           window.AppState.favoriteIds = [];
+          window.AppState.unreadChatCount = 0;
           window.AppState.pendingCoupon = null;
           toast('Đã đăng xuất an toàn.', 'success');
           navigate('./');
@@ -100,14 +137,75 @@ window.App = (() => {
     if (closeD) closeD.onclick = () => setDrawer(false);
     if (dBg) dBg.onclick = () => setDrawer(false);
 
-    // Support popover
+    // Support / Customer Live Chat popover
     const supBtn = document.getElementById('btn-support-toggle');
     const supPop = document.getElementById('support-popover');
     const supClose = document.getElementById('btn-support-close');
+    const isCust = window.AppState.user && window.AppState.user.role_name === 'customer';
+
+    const loadCustomerChat = async () => {
+      if (!isCust) return;
+      try {
+        const res = await window.Api.get('api/chat/messages');
+        renderChatMessages(document.getElementById('cust-chat-messages'), res.data.messages || []);
+        window.AppState.unreadChatCount = 0;
+        updateHeaderCounters();
+      } catch (_) {}
+    };
+
     if (supBtn && supPop) {
-      supBtn.onclick = () => { supPop.style.display = supPop.style.display === 'none' ? 'block' : 'none'; };
+      supBtn.onclick = () => {
+        const opening = supPop.style.display === 'none';
+        supPop.style.display = opening ? 'flex' : 'none';
+        if (opening && isCust) {
+          loadCustomerChat();
+          if (chatPollTimer) clearInterval(chatPollTimer);
+          chatPollTimer = setInterval(() => {
+            const p = document.getElementById('support-popover');
+            if (!p || p.style.display === 'none') { clearInterval(chatPollTimer); chatPollTimer = null; return; }
+            loadCustomerChat();
+          }, 5000);
+        } else if (!opening && chatPollTimer) {
+          clearInterval(chatPollTimer);
+          chatPollTimer = null;
+        }
+      };
     }
-    if (supClose && supPop) supClose.onclick = () => { supPop.style.display = 'none'; };
+    if (supClose && supPop) {
+      supClose.onclick = () => {
+        supPop.style.display = 'none';
+        if (chatPollTimer) { clearInterval(chatPollTimer); chatPollTimer = null; }
+      };
+    }
+
+    const chatForm = document.getElementById('cust-chat-form');
+    if (chatForm && isCust) {
+      chatForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const inp = document.getElementById('cust-chat-input');
+        const msg = inp.value.trim();
+        if (!msg) return;
+        inp.disabled = true;
+        try {
+          await window.Api.post('api/chat/messages', { message: msg });
+          inp.value = '';
+          await loadCustomerChat();
+        } catch (err) { toast(err.message, 'error'); }
+        finally { inp.disabled = false; inp.focus(); }
+      };
+    }
+
+    if (isCust) {
+      unreadPollTimer = setInterval(async () => {
+        const p = document.getElementById('support-popover');
+        if (p && p.style.display !== 'none') return;
+        try {
+          const r = await window.Api.get('api/chat/unread');
+          window.AppState.unreadChatCount = r.data.unread_count || 0;
+          updateHeaderCounters();
+        } catch (_) {}
+      }, 15000);
+    }
   }
 
   async function handleAddCart(productId, qty = 1) {

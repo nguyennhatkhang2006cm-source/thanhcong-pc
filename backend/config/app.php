@@ -58,7 +58,16 @@ return [
         'hotline'  => '1900 6868',
         'phone'    => '0909 888 999',
         'email'    => 'hotro@thanhcongpc.vn',
-        'address'  => '128 Nguyễn Thị Minh Khai, P. Võ Thị Sáu, Quận 3, TP. Hồ Chí Minh',
+        'address'  => '6, Hùng Vương, Khóm 5, Thành phố Cà Mau',
         'hours'    => '08:00 – 21:00 (Thứ 2 – Chủ nhật)',
+    ],
+    'bank' => [
+        'bank_name'       => $env('BANK_NAME', 'VietinBank (CN Cà Mau - PGD Đề Thám)'),
+        'bank_bin'        => $env('BANK_BIN', '970415'),
+        'bank_code'       => $env('BANK_CODE', 'ICB'),
+        'account_no'      => $env('BANK_ACCOUNT_NO', '102879300672'),
+        'account_name'    => $env('BANK_ACCOUNT_NAME', 'NGUYEN NHAT KHANG'),
+        'transfer_prefix' => $env('BANK_TRANSFER_PREFIX', 'THANHCONGPC'),
+        'qr_template'     => $env('VIETQR_TEMPLATE', 'compact2'),
     ],
 ];

@@ -15,10 +15,11 @@ $companyName = Security::esc((string)($store['company'] ?? 'Công ty TNHH MTV Th
     <meta name="csrf-token" content="<?= Security::esc($csrfToken) ?>">
     <base href="<?= Security::esc($basePath === '' ? '/' : $basePath . '/') ?>">
     <title>Thành Công PC — Linh kiện máy tính chính hãng & Gợi ý tương thích tự động</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230062E3'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='800' font-size='28'%3ETC%3C/text%3E%3C/svg%3E">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/style.css?v=1.0.1">
+    <link rel="stylesheet" href="assets/css/style.css?v=2.0.1">
 </head>
 <body>
     <div id="app" data-company="<?= $companyName ?>">
@@ -36,13 +37,14 @@ $companyName = Security::esc((string)($store['company'] ?? 'Công ty TNHH MTV Th
             'baseUrl'   => Security::baseUrl(),
             'csrfToken' => $csrfToken,
             'store'     => $store,
+            'bank'      => $GLOBALS['APP_CONFIG']['bank'] ?? [],
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
     </script>
-    <script src="assets/js/utils.js?v=1.0.1"></script>
-    <script src="assets/js/api.js?v=1.0.1"></script>
-    <script src="assets/js/components.js?v=1.0.1"></script>
-    <script src="assets/js/store-pages.js?v=1.0.1"></script>
-    <script src="assets/js/admin-pages.js?v=1.0.1"></script>
-    <script src="assets/js/app.js?v=1.0.1"></script>
+    <script src="assets/js/utils.js?v=2.0.1"></script>
+    <script src="assets/js/api.js?v=2.0.1"></script>
+    <script src="assets/js/components.js?v=2.0.1"></script>
+    <script src="assets/js/store-pages.js?v=2.0.1"></script>
+    <script src="assets/js/admin-pages.js?v=2.0.1"></script>
+    <script src="assets/js/app.js?v=2.0.1"></script>
 </body>
 </html>

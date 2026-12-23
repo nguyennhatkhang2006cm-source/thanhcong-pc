@@ -411,11 +411,7 @@ class AdminController
         $stmt->execute($params);
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as &$r) {
-            $r['total_amount'] = (int)$r['total_amount'];
-            $r['subtotal'] = (int)$r['subtotal'];
-            $r['discount_amount'] = (int)$r['discount_amount'];
-            $r['shipping_fee'] = (int)$r['shipping_fee'];
-            $r['item_qty'] = (int)$r['item_qty'];
+            $r = OrderService::enrichOrderRow($r);
         }
         Response::ok($rows);
     }
@@ -450,11 +446,44 @@ class AdminController
             }
         }
         $pdo = Database::getConnection();
-        $pdo->prepare("UPDATE orders SET status = ? WHERE order_id = ?")->execute([$status, $id]);
+        $nowVn = date('Y-m-d H:i:s');
+        $pdo->prepare("UPDATE orders SET status = ?, updated_at = ? WHERE order_id = ?")->execute([$status, $nowVn, $id]);
         if ($status === 'delivered') {
-            $pdo->prepare("UPDATE payments SET status = 'paid', paid_at = COALESCE(paid_at, NOW()) WHERE order_id = ?")->execute([$id]);
+            $pdo->prepare("UPDATE payments SET status = 'paid', paid_at = COALESCE(paid_at, ?), updated_at = ? WHERE order_id = ?")
+                ->execute([$nowVn, $nowVn, $id]);
         }
         Response::ok(OrderService::getOrderDetail($id, null, true), 'Đã cập nhật trạng thái đơn hàng.');
+    }
+
+    public static function updatePaymentStatus(array $params): void
+    {
+        Security::requireCsrf();
+        Auth::requireAdmin();
+        $id = (int)($params['id'] ?? 0);
+        $b = Request::jsonBody();
+        $payStatus = (string)($b['payment_status'] ?? '');
+        $txRef = trim((string)($b['transaction_ref'] ?? ''));
+
+        if (!in_array($payStatus, ['unpaid', 'paid', 'refunded'], true)) {
+            Response::error('Trạng thái thanh toán không hợp lệ.', 422);
+        }
+
+        $pdo = Database::getConnection();
+        $nowVn = date('Y-m-d H:i:s');
+        if ($payStatus === 'paid') {
+            $pdo->prepare(
+                "UPDATE payments
+                 SET status = 'paid',
+                     paid_at = COALESCE(paid_at, ?),
+                     transaction_ref = CASE WHEN ? <> '' THEN ? ELSE transaction_ref END,
+                     updated_at = ?
+                 WHERE order_id = ?"
+            )->execute([$nowVn, $txRef, $txRef, $nowVn, $id]);
+        } else {
+            $pdo->prepare("UPDATE payments SET status = ?, paid_at = IF(? = 'unpaid', NULL, paid_at), updated_at = ? WHERE order_id = ?")
+                ->execute([$payStatus, $payStatus, $nowVn, $id]);
+        }
+        Response::ok(OrderService::getOrderDetail($id, null, true), 'Đã cập nhật trạng thái thanh toán.');
     }
 
     // -----------------------------------------------------------------

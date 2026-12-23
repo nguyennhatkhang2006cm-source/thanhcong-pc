@@ -1,6 +1,6 @@
 /* Toàn bộ trang dành cho Khách hàng & Gợi ý tương thích tự động */
 window.StorePages = (() => {
-  const { esc, vnd, assetUrl, ORDER_STATUS, PAY_METHOD, PAY_STATUS, SHIP_METHOD, specLabel, specDisplayVal, formatDateTime, stars, icons, toast, openModal } = window.Utils;
+  const { esc, vnd, assetUrl, ORDER_STATUS, PAY_METHOD, PAY_STATUS, SHIP_METHOD, specLabel, specDisplayVal, formatDateTime, stars, icons, toast, openModal, buildVietQrInfo, renderBankQrBox, renderVatInfoBlock, openPrintableInvoice } = window.Utils;
   const { productCard, isAdmin } = window.Components;
 
   // -----------------------------------------------------------------
@@ -14,6 +14,13 @@ window.StorePages = (() => {
     const { categories = [], featured = [], newest = [], bestsellers = [] } = homeRes.data || {};
     const coupons = coupRes.data || [];
 
+    const emptyProductsCard = `
+      <div class="empty-state" style="grid-column:1 / -1">
+        <h3>Chưa có sản phẩm nào trong cửa hàng</h3>
+        <p>Hệ thống đang ở trạng thái danh mục sạch. Quản trị viên có thể thêm linh kiện mới tại Trang quản trị để bán hàng ngay.</p>
+        <a href="${isAdmin() ? 'admin/products' : 'san-pham'}" class="btn btn-primary" data-link>${isAdmin() ? 'Thêm sản phẩm ngay' : 'Xem danh mục linh kiện'}</a>
+      </div>`;
+
     main.innerHTML = `
       <section class="hero-section">
         <div class="container hero-grid">
@@ -24,7 +31,7 @@ window.StorePages = (() => {
               <div class="hero-content">
                 <span class="hero-kicker">Tin học Thành Công • Chính hãng 100%</span>
                 <h1>Nâng cấp PC chuẩn xác với gợi ý tương thích tự động</h1>
-                <p>Hơn 35+ linh kiện CPU, Mainboard, RAM, VGA, SSD, Nguồn & Case chuẩn hóa thông số. Hệ thống tự lọc linh kiện lắp vừa, đủ nguồn, còn hàng ngay trên từng sản phẩm.</p>
+                <p>Hệ thống linh kiện CPU, Mainboard, RAM, VGA, SSD, Nguồn & Case chuẩn hóa thông số. Tự động lọc linh kiện lắp vừa, đủ nguồn, còn hàng ngay trên từng sản phẩm.</p>
                 <div class="hero-cta-row">
                   <a href="san-pham" class="btn btn-primary btn-lg" data-link>Mua sắm linh kiện</a>
                   <a href="build-pc" class="btn btn-outline btn-lg" data-link style="background:rgba(255,255,255,0.08);color:#fff;border-color:rgba(255,255,255,0.28)">${icons.spark}Build PC theo ngân sách</a>
@@ -50,21 +57,21 @@ window.StorePages = (() => {
             </div>
           </div>
           <div class="hero-side-stack">
-            <a href="san-pham/asus-tuf-gaming-z790-plus-wifi-ddr5" class="side-promo dark" data-link>
+            <a href="san-pham?category=mainboard" class="side-promo dark" data-link>
               <div>
-                <span class="badge badge-primary">Demo tương thích</span>
-                <h3>Chọn Mainboard Z790 → Xem ngay CPU LGA1700 & RAM DDR5</h3>
-                <p>Lọc tự động CPU, RAM, SSD, Case & Tản nhiệt còn hàng.</p>
+                <span class="badge badge-primary">Gợi ý tương thích</span>
+                <h3>Chọn Mainboard → Tự lọc CPU cùng socket & RAM chuẩn DDR4/DDR5</h3>
+                <p>Kiểm tra tự động CPU, RAM, SSD, Case & Tản nhiệt còn hàng.</p>
               </div>
-              <span style="color:#60A5FA;font-weight:700;font-size:13.5px">Khám phá ngay →</span>
+              <span style="color:#60A5FA;font-weight:700;font-size:13.5px">Xem danh mục Mainboard →</span>
             </a>
-            <a href="san-pham/gigabyte-rtx-4070-super-windforce-12gb" class="side-promo" data-link>
+            <a href="san-pham?category=vga" class="side-promo" data-link>
               <div>
                 <span class="badge badge-success">Kiểm tra nguồn VGA</span>
-                <h3>RTX 4070 SUPER → Gợi ý PSU ≥ 700W</h3>
+                <h3>Chọn VGA → Gợi ý PSU công suất thực đạt chuẩn</h3>
                 <p>Đảm bảo an toàn công suất thực trước khi đặt mua.</p>
               </div>
-              <span style="color:var(--primary);font-weight:700;font-size:13.5px">Xem sản phẩm →</span>
+              <span style="color:var(--primary);font-weight:700;font-size:13.5px">Xem danh mục VGA →</span>
             </a>
           </div>
         </div>
@@ -121,7 +128,7 @@ window.StorePages = (() => {
               <button type="button" class="tab-btn" data-tab="bestsellers">Bán chạy</button>
             </div>
           </div>
-          <div class="product-grid" id="home-prod-grid">${featured.map(productCard).join('')}</div>
+          <div class="product-grid" id="home-prod-grid">${featured.length ? featured.map(productCard).join('') : emptyProductsCard}</div>
         </section>
 
         <section class="builder-banner">
@@ -137,7 +144,7 @@ window.StorePages = (() => {
             <div><h2>Sản phẩm bán chạy</h2><p>Hiệu năng tối ưu trên giá thành, sẵn kho giao ngay</p></div>
             <a href="san-pham?sort=bestseller" class="btn btn-outline btn-sm" data-link>Xem bảng xếp hạng →</a>
           </div>
-          <div class="product-grid">${bestsellers.slice(0, 4).map(productCard).join('')}</div>
+          <div class="product-grid">${bestsellers.length ? bestsellers.slice(0, 4).map(productCard).join('') : emptyProductsCard}</div>
         </section>
       </div>
     `;
@@ -163,7 +170,8 @@ window.StorePages = (() => {
       btn.onclick = () => {
         main.querySelectorAll('#home-prod-tabs .tab-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
-        document.getElementById('home-prod-grid').innerHTML = (mapData[btn.dataset.tab] || []).map(productCard).join('');
+        const arr = mapData[btn.dataset.tab] || [];
+        document.getElementById('home-prod-grid').innerHTML = arr.length ? arr.map(productCard).join('') : emptyProductsCard;
       };
     });
 
@@ -802,12 +810,33 @@ window.StorePages = (() => {
     const u = window.AppState.user;
     let appliedCoupon = null;
     let shipMethod = 'standard';
+    let payMethod = 'cod';
     const shipFee = () => shipMethod === 'pickup' ? 0 : (shipMethod === 'express' ? 50000 : (c.subtotal >= 3000000 ? 0 : 30000));
+    const currentTotal = () => {
+      const sf = shipFee();
+      const disc = appliedCoupon ? appliedCoupon.discount : 0;
+      return Math.max(0, c.subtotal - disc + sf);
+    };
+
+    const drawQrPreview = () => {
+      const box = document.getElementById('checkout-qr-preview');
+      if (!box) return;
+      if (payMethod === 'cod') {
+        box.innerHTML = '';
+        return;
+      }
+      const bankData = buildVietQrInfo(currentTotal(), `${(window.AppState.bank?.transfer_prefix || 'THANHCONGPC')} THANH TOAN DON HANG`);
+      box.innerHTML = renderBankQrBox(
+        bankData,
+        'unpaid',
+        'Mã QR động VietinBank khớp đúng tổng thanh toán. Nội dung chuyển khoản chứa mã đơn hàng chính thức sẽ hiển thị ngay sau khi bạn bấm Xác nhận đặt hàng.'
+      );
+    };
 
     const drawSummary = () => {
       const sf = shipFee();
       const disc = appliedCoupon ? appliedCoupon.discount : 0;
-      const total = Math.max(0, c.subtotal - disc + sf);
+      const total = currentTotal();
       document.getElementById('chk-summary-body').innerHTML = `
         <div style="max-height:220px;overflow-y:auto;margin-bottom:12px">
           ${c.items.map((it) => `
@@ -821,6 +850,7 @@ window.StorePages = (() => {
         <div class="summary-row"><span>Phí vận chuyển</span><span class="tabular">${sf === 0 ? 'Miễn phí' : vnd(sf)}</span></div>
         <div class="summary-total"><span>Tổng thanh toán</span><span class="tabular" style="color:var(--primary)">${vnd(total)}</span></div>
       `;
+      drawQrPreview();
     };
 
     main.innerHTML = `
@@ -839,21 +869,37 @@ window.StorePages = (() => {
               </div>
               <div class="field"><label>Địa chỉ giao hàng chi tiết *</label><input class="input" name="shipping_address" required placeholder="Số nhà, đường, phường/xã, quận/huyện, tỉnh/TP" value="${esc(u.address || '')}"></div>
               <div class="field"><label>Ghi chú đơn hàng</label><textarea class="textarea" name="note" rows="2" placeholder="Yêu cầu lắp ráp sẵn, giao giờ hành chính..."></textarea></div>
+
+              <label style="display:flex;align-items:center;gap:8px;font-weight:600;color:var(--obsidian);cursor:pointer;margin-top:6px">
+                <input type="checkbox" name="need_vat_invoice" id="chk-need-vat">
+                Yêu cầu xuất hóa đơn công ty (VAT)
+              </label>
+              <div id="vat-fields-box" class="vat-panel" style="display:none">
+                <div class="form-grid-2">
+                  <div class="field"><label>Tên công ty *</label><input class="input" name="vat_company_name" placeholder="Công ty TNHH ..."></div>
+                  <div class="field"><label>Mã số thuế (MST) *</label><input class="input mono" name="vat_tax_code" placeholder="0318899776"></div>
+                </div>
+                <div class="form-grid-2">
+                  <div class="field" style="margin-bottom:0"><label>Địa chỉ công ty *</label><input class="input" name="vat_company_address" placeholder="Số nhà, đường, phường/xã, tỉnh/TP"></div>
+                  <div class="field" style="margin-bottom:0"><label>Email nhận hóa đơn *</label><input type="email" class="input" name="vat_email" placeholder="ketoan@congty.vn" value="${esc(u.email || '')}"></div>
+                </div>
+              </div>
             </div>
 
             <div class="panel">
               <h3>2. Phương thức vận chuyển</h3>
               <label class="option-card selected"><input type="radio" name="shipping_method" value="standard" checked><div><strong>Giao hàng tiêu chuẩn (2–4 ngày)</strong><span>${c.subtotal >= 3000000 ? 'Miễn phí cho đơn từ 3.000.000₫' : 'Phí giao 30.000₫'}</span></div></label>
               <label class="option-card"><input type="radio" name="shipping_method" value="express"><div><strong>Giao hỏa tốc nội thành (2–4 giờ)</strong><span>Phí giao 50.000₫</span></div></label>
-              <label class="option-card"><input type="radio" name="shipping_method" value="pickup"><div><strong>Nhận trực tiếp tại showroom Quận 3</strong><span>Miễn phí • Kiểm tra máy tại chỗ</span></div></label>
+              <label class="option-card"><input type="radio" name="shipping_method" value="pickup"><div><strong>Nhận trực tiếp tại cửa hàng Cà Mau</strong><span>Miễn phí • 6, Hùng Vương, Khóm 5, Thành phố Cà Mau</span></div></label>
             </div>
 
             <div class="panel">
               <h3>3. Phương thức thanh toán</h3>
               <label class="option-card selected"><input type="radio" name="payment_method" value="cod" checked><div><strong>Thanh toán khi nhận hàng (COD)</strong><span>Kiểm tra linh kiện nguyên seal trước khi thanh toán.</span></div></label>
-              <label class="option-card"><input type="radio" name="payment_method" value="bank_transfer"><div><strong>Chuyển khoản ngân hàng</strong><span>Nội dung chuyển khoản: Mã đơn hàng sau khi đặt.</span></div></label>
-              <label class="option-card"><input type="radio" name="payment_method" value="momo_qr"><div><strong>Ví điện tử MoMo QR</strong><span>Hỗ trợ quét mã thanh toán nhanh không mất phí.</span></div></label>
-              <label class="option-card"><input type="radio" name="payment_method" value="vnpay"><div><strong>Cổng thanh toán VNPAY</strong><span>Thẻ ATM nội địa, Visa/Mastercard.</span></div></label>
+              <label class="option-card"><input type="radio" name="payment_method" value="bank_transfer"><div><strong>Chuyển khoản ngân hàng (VietQR VietinBank)</strong><span>Quét mã QR động VietinBank hoặc chuyển khoản 24/7.</span></div></label>
+              <label class="option-card"><input type="radio" name="payment_method" value="momo_qr"><div><strong>Ví điện tử MoMo / Quét mã VietQR</strong><span>Quét mã VietQR bằng app MoMo hoặc ngân hàng bất kỳ.</span></div></label>
+              <label class="option-card"><input type="radio" name="payment_method" value="vnpay"><div><strong>Cổng thanh toán VNPAY / Quét mã VietQR</strong><span>Quét mã QR động VNPAY / ứng dụng ngân hàng.</span></div></label>
+              <div id="checkout-qr-preview"></div>
             </div>
           </div>
 
@@ -871,11 +917,21 @@ window.StorePages = (() => {
       </div>`;
 
     drawSummary();
+
+    const vatChk = main.querySelector('#chk-need-vat');
+    const vatBox = main.querySelector('#vat-fields-box');
+    vatChk.onchange = () => {
+      const on = vatChk.checked;
+      vatBox.style.display = on ? 'block' : 'none';
+      vatBox.querySelectorAll('input').forEach((inp) => { inp.required = on; });
+    };
+
     main.querySelectorAll('.option-card input').forEach((inp) => {
       inp.onchange = () => {
         inp.closest('.panel').querySelectorAll('.option-card').forEach((oc) => oc.classList.remove('selected'));
         inp.closest('.option-card').classList.add('selected');
         if (inp.name === 'shipping_method') { shipMethod = inp.value; drawSummary(); }
+        if (inp.name === 'payment_method') { payMethod = inp.value; drawQrPreview(); }
       };
     });
 
@@ -908,27 +964,41 @@ window.StorePages = (() => {
           shipping_method: fd.get('shipping_method'),
           payment_method: fd.get('payment_method'),
           coupon_code: appliedCoupon ? appliedCoupon.code : '',
+          need_vat_invoice: vatChk.checked ? 1 : 0,
+          vat_company_name: fd.get('vat_company_name') || '',
+          vat_tax_code: fd.get('vat_tax_code') || '',
+          vat_company_address: fd.get('vat_company_address') || '',
+          vat_email: fd.get('vat_email') || '',
         });
         const ord = res.data;
         window.AppState.cartCount = 0;
         window.App.updateHeaderCounters();
         toast('Đặt hàng thành công!', 'success');
         main.innerHTML = `
-          <div class="container" style="padding:44px 20px;max-width:680px">
-            <div class="panel" style="text-align:center;padding:42px 28px">
-              <div style="width:60px;height:60px;border-radius:50%;background:var(--success-soft);color:var(--success);display:grid;place-items:center;margin:0 auto 16px">${icons.check}</div>
-              <h1 style="margin:0 0 8px;color:var(--obsidian)">Đặt hàng thành công!</h1>
-              <p style="color:var(--muted);margin:0 0 20px">Mã đơn hàng của bạn là <strong class="mono" style="color:var(--primary)">${esc(ord.order_code)}</strong>. Thành Công PC sẽ sớm xác nhận và giao hàng.</p>
-              <div class="info-kv-grid" style="text-align:left;margin-bottom:22px">
+          <div class="container" style="padding:44px 20px;max-width:760px">
+            <div class="panel" style="padding:36px 28px">
+              <div style="text-align:center">
+                <div style="width:60px;height:60px;border-radius:50%;background:var(--success-soft);color:var(--success);display:grid;place-items:center;margin:0 auto 16px">${icons.check}</div>
+                <h1 style="margin:0 0 8px;color:var(--obsidian)">Đặt hàng thành công!</h1>
+                <p style="color:var(--muted);margin:0 0 20px">Mã đơn hàng của bạn là <strong class="mono" style="color:var(--primary)">${esc(ord.order_code)}</strong> • Thời gian đặt: <strong>${esc(formatDateTime(ord.created_at))} (GMT+7)</strong></p>
+              </div>
+              <div class="info-kv-grid" style="text-align:left;margin-bottom:18px">
                 <div class="info-kv"><span>Người nhận</span><strong>${esc(ord.customer_name)} • ${esc(ord.customer_phone)}</strong></div>
                 <div class="info-kv"><span>Tổng thanh toán</span><strong class="tabular" style="color:var(--primary)">${vnd(ord.total_amount)}</strong></div>
+                <div class="info-kv"><span>Địa chỉ giao</span><strong>${esc(ord.shipping_address)}</strong></div>
+                <div class="info-kv"><span>Phương thức thanh toán</span><strong>${esc(PAY_METHOD[ord.payment_method] || ord.payment_method)}</strong></div>
               </div>
-              <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+              ${ord.bank_info ? renderBankQrBox(ord.bank_info, ord.payment_status, 'Vui lòng chuyển khoản đúng số tiền và nội dung để hệ thống xác nhận nhanh nhất.') : ''}
+              ${renderVatInfoBlock(ord)}
+              <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:22px">
+                <button type="button" class="btn btn-soft" id="btn-print-success-inv">Xem / In hóa đơn (PDF)</button>
                 <a href="don-hang" class="btn btn-primary" data-link>Xem đơn hàng của tôi</a>
                 <a href="./" class="btn btn-outline" data-link>Về trang chủ</a>
               </div>
             </div>
           </div>`;
+        const pBtn = main.querySelector('#btn-print-success-inv');
+        if (pBtn) pBtn.onclick = () => openPrintableInvoice(ord);
       } catch (err) {
         btn.disabled = false;
         toast(err.message, 'error');
@@ -955,14 +1025,14 @@ window.StorePages = (() => {
           ? `<div class="empty-state"><h3>Bạn chưa có đơn hàng nào</h3><p>Đặt linh kiện chính hãng ngay để theo dõi trạng thái giao hàng tại đây.</p><a href="san-pham" class="btn btn-primary" data-link>Khám phá sản phẩm</a></div>`
           : `<div class="panel table-wrap">
               <table class="data-table">
-                <thead><tr><th>Mã đơn</th><th>Ngày đặt</th><th>Số lượng</th><th>Tổng tiền</th><th>Thanh toán</th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr></thead>
+                <thead><tr><th>Mã đơn</th><th>Ngày đặt (GMT+7)</th><th>Số lượng</th><th>Tổng tiền</th><th>Thanh toán</th><th>Trạng thái</th><th style="text-align:right">Thao tác</th></tr></thead>
                 <tbody>
                   ${list.map((o) => {
                     const st = ORDER_STATUS[o.status] || { label: o.status, cls: 'badge-neutral' };
                     const ps = PAY_STATUS[o.payment_status] || { label: '—', cls: 'badge-neutral' };
                     return `
                       <tr>
-                        <td class="mono"><strong>${esc(o.order_code)}</strong></td>
+                        <td class="mono"><strong>${esc(o.order_code)}</strong>${Number(o.need_vat_invoice) ? ` <span class="badge badge-primary" style="font-size:10.5px">VAT</span>` : ''}</td>
                         <td>${esc(formatDateTime(o.created_at))}</td>
                         <td>${o.item_qty} sp</td>
                         <td class="tabular"><strong>${vnd(o.total_amount)}</strong></td>
@@ -985,7 +1055,7 @@ window.StorePages = (() => {
         const o = dRes.data;
         const steps = ['pending', 'confirmed', 'shipping', 'delivered'];
         const curIdx = steps.indexOf(o.status);
-        openModal({
+        const modal = openModal({
           title: `Chi tiết đơn hàng ${o.order_code}`,
           large: true,
           bodyHtml: `
@@ -993,13 +1063,15 @@ window.StorePages = (() => {
               <div class="status-stepper">
                 ${steps.map((s, i) => `<div class="step-node ${i < curIdx ? 'done' : (i === curIdx ? 'current' : '')}"><div class="step-dot">${i + 1}</div><span>${esc(ORDER_STATUS[s].label)}</span></div>`).join('')}
               </div>` : `<div class="badge badge-danger" style="padding:10px 14px;margin-bottom:14px">Đơn hàng đã hủy${o.cancel_reason ? `: ${esc(o.cancel_reason)}` : ''}</div>`}
-            <div class="info-kv-grid" style="margin-bottom:18px">
+            <div class="info-kv-grid" style="margin-bottom:16px">
               <div class="info-kv"><span>Người nhận</span><strong>${esc(o.customer_name)} — ${esc(o.customer_phone)}</strong></div>
-              <div class="info-kv"><span>Vận chuyển</span><strong>${esc(SHIP_METHOD[o.shipping_method] || o.shipping_method)}</strong></div>
+              <div class="info-kv"><span>Ngày đặt (GMT+7)</span><strong>${esc(formatDateTime(o.created_at))}</strong></div>
               <div class="info-kv"><span>Địa chỉ</span><strong>${esc(o.shipping_address)}</strong></div>
-              <div class="info-kv"><span>Thanh toán</span><strong>${esc(PAY_METHOD[o.payment_method] || o.payment_method)}</strong></div>
+              <div class="info-kv"><span>Vận chuyển & Thanh toán</span><strong>${esc(SHIP_METHOD[o.shipping_method] || o.shipping_method)} • ${esc(PAY_METHOD[o.payment_method] || o.payment_method)}</strong></div>
             </div>
-            <table class="data-table">
+            ${o.bank_info && o.status !== 'cancelled' ? renderBankQrBox(o.bank_info, o.payment_status) : ''}
+            ${renderVatInfoBlock(o)}
+            <table class="data-table" style="margin-top:14px">
               <thead><tr><th>Sản phẩm</th><th>SKU</th><th>SL</th><th style="text-align:right">Thành tiền</th></tr></thead>
               <tbody>${o.items.map((it) => `<tr><td>${esc(it.product_name)}</td><td class="mono">${esc(it.product_sku)}</td><td>${it.quantity}</td><td style="text-align:right" class="tabular">${vnd(it.line_total)}</td></tr>`).join('')}</tbody>
             </table>
@@ -1009,7 +1081,11 @@ window.StorePages = (() => {
               <div class="summary-row"><span>Vận chuyển</span><span class="tabular">${vnd(o.shipping_fee)}</span></div>
               <div class="summary-total"><span>Tổng</span><span class="tabular">${vnd(o.total_amount)}</span></div>
             </div>`,
+          footHtml: `
+            <button type="button" class="btn btn-soft" id="btn-cust-print-inv">Xem / In hóa đơn (PDF)</button>
+            <button type="button" class="btn btn-outline" onclick="window.Utils.closeModal()">Đóng</button>`,
         });
+        modal.el.querySelector('#btn-cust-print-inv').onclick = () => openPrintableInvoice(o);
       };
     });
 
@@ -1065,12 +1141,12 @@ window.StorePages = (() => {
             <h3>2. Chính sách đổi trả 30 ngày</h3>
             <p>Đổi mới 1 đổi 1 trong vòng 30 ngày đầu nếu phát sinh lỗi phần cứng từ nhà sản xuất (giữ nguyên hộp, phụ kiện và không có tác động vật lý/cháy nổ).</p>
             <h3>3. Giao hàng & Thanh toán</h3>
-            <p>Miễn phí giao hàng tiêu chuẩn cho đơn từ 3.000.000₫. Hỗ trợ COD, Chuyển khoản ngân hàng, Ví MoMo QR và VNPAY.</p>
+            <p>Miễn phí giao hàng tiêu chuẩn cho đơn từ 3.000.000₫. Hỗ trợ COD, Chuyển khoản VietQR VietinBank, Ví MoMo QR và VNPAY.</p>
           </div>
           <div class="panel">
             <h3>Thông tin liên hệ</h3>
             <div class="info-kv" style="margin-bottom:10px"><span>Tên doanh nghiệp</span><strong>${esc(s.company)}</strong></div>
-            <div class="info-kv" style="margin-bottom:10px"><span>Địa chỉ showroom</span><strong>${esc(s.address)}</strong></div>
+            <div class="info-kv" style="margin-bottom:10px"><span>Địa chỉ cửa hàng</span><strong>${esc(s.address || '6, Hùng Vương, Khóm 5, Thành phố Cà Mau')}</strong></div>
             <div class="info-kv" style="margin-bottom:10px"><span>Hotline hỗ trợ</span><strong>${esc(s.hotline)} / ${esc(s.phone)}</strong></div>
             <div class="info-kv" style="margin-bottom:10px"><span>Email</span><strong>${esc(s.email)}</strong></div>
             <div class="info-kv"><span>Thời gian làm việc</span><strong>${esc(s.hours)}</strong></div>

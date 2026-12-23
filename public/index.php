@@ -6,6 +6,7 @@ require_once __DIR__ . '/../backend/bootstrap.php';
 use App\Controllers\AdminController;
 use App\Controllers\AuthController;
 use App\Controllers\CartController;
+use App\Controllers\ChatController;
 use App\Controllers\CompatibilityController;
 use App\Controllers\EngagementController;
 use App\Controllers\MediaController;
@@ -100,6 +101,11 @@ if (str_starts_with($path, '/api/') || str_starts_with($path, '/media/')) {
     $router->add('POST', '/api/favorites/toggle',     [EngagementController::class, 'toggleFavorite']);
     $router->add('POST', '/api/products/{id}/reviews',[EngagementController::class, 'addReview']);
 
+    // Customer-only: Chat trực tiếp với Admin
+    $router->add('GET',  '/api/chat/unread',          [ChatController::class, 'customerUnread']);
+    $router->add('GET',  '/api/chat/messages',        [ChatController::class, 'customerMessages']);
+    $router->add('POST', '/api/chat/messages',        [ChatController::class, 'customerSend']);
+
     // Admin
     $router->add('GET',    '/api/admin/stats',                         [AdminController::class, 'stats']);
     $router->add('GET',    '/api/admin/products',                      [AdminController::class, 'listProducts']);
@@ -116,6 +122,7 @@ if (str_starts_with($path, '/api/') || str_starts_with($path, '/media/')) {
     $router->add('GET',    '/api/admin/orders',                        [AdminController::class, 'listOrders']);
     $router->add('GET',    '/api/admin/orders/{id}',                   [AdminController::class, 'getOrder']);
     $router->add('PUT',    '/api/admin/orders/{id}/status',            [AdminController::class, 'updateOrderStatus']);
+    $router->add('PUT',    '/api/admin/orders/{id}/payment',           [AdminController::class, 'updatePaymentStatus']);
     $router->add('GET',    '/api/admin/customers',                     [AdminController::class, 'listCustomers']);
     $router->add('PUT',    '/api/admin/customers/{id}',                [AdminController::class, 'updateCustomer']);
     $router->add('GET',    '/api/admin/customers/{id}/orders',         [AdminController::class, 'customerOrders']);
@@ -127,6 +134,9 @@ if (str_starts_with($path, '/api/') || str_starts_with($path, '/media/')) {
     $router->add('POST',   '/api/admin/compatibility-rules',           [AdminController::class, 'saveRule']);
     $router->add('PUT',    '/api/admin/compatibility-rules/{id}',      [AdminController::class, 'saveRule']);
     $router->add('DELETE', '/api/admin/compatibility-rules/{id}',      [AdminController::class, 'deleteRule']);
+    $router->add('GET',    '/api/admin/chat/threads',                  [ChatController::class, 'adminThreads']);
+    $router->add('GET',    '/api/admin/chat/threads/{customerId}',     [ChatController::class, 'adminMessages']);
+    $router->add('POST',   '/api/admin/chat/threads/{customerId}',     [ChatController::class, 'adminSend']);
 
     try {
         if (!$router->dispatch($method, $path)) {
