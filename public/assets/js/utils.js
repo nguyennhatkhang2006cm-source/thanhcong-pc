@@ -74,6 +74,16 @@ window.Utils = (() => {
     INTERFACE: 'Giao tiếp',
     CHIP_SERIES: 'Dòng chip đồ họa',
     LENGTH_MM: 'Chiều dài (mm)',
+    HEIGHT_MM: 'Chiều cao (mm)',
+    RADIATOR_MM: 'Cỡ két nước (mm)',
+    MAX_GPU_LENGTH_MM: 'Hỗ trợ VGA dài tối đa',
+    MAX_COOLER_HEIGHT_MM: 'Hỗ trợ tản khí cao tối đa',
+    MAX_RADIATOR_MM: 'Hỗ trợ tản nước tối đa',
+    POWER_CONNECTOR: 'Đầu cấp nguồn',
+    ATX_STANDARD: 'Chuẩn nguồn ATX',
+    XMP_EXPO: 'Hỗ trợ ép xung RAM',
+    PCIE_GEN: 'Chuẩn PCIe',
+    VRAM_GB: 'Bộ nhớ VRAM (GB)',
     READ_SPEED: 'Tốc độ đọc',
     DRIVE_TYPE: 'Loại ổ cứng',
     RPM: 'Tốc độ quay (rpm)',
@@ -98,8 +108,10 @@ window.Utils = (() => {
       return ({ '1': '1 (Mini-ITX)', '2': '2 (mATX)', '3': '3 (ATX)' })[v] || v;
     }
     if (key === 'MIN_PSU' || key === 'RECOMMENDED_PSU' || key === 'WATTAGE' || key === 'TDP' || key === 'MAX_TDP') return `${v}W`;
+    if (key === 'LENGTH_MM' || key === 'HEIGHT_MM' || key === 'RADIATOR_MM' || key === 'MAX_GPU_LENGTH_MM' || key === 'MAX_COOLER_HEIGHT_MM' || key === 'MAX_RADIATOR_MM') return `${v} mm`;
+    if (key === 'VRAM_GB' || key === 'CAPACITY_GB') return Number(v) >= 1000 && key === 'CAPACITY_GB' ? `${v / 1000}TB` : `${v}GB`;
     if (key === 'IGPU') return v === 'YES' ? 'Có tích hợp' : 'Không (bắt buộc VGA rời)';
-    if (key === 'BUILD_ELIGIBLE') return v === 'YES' ? 'Có hỗ trợ' : 'Không (Chip ARM tham khảo)';
+    if (key === 'BUILD_ELIGIBLE') return v === 'YES' ? 'Có hỗ trợ' : 'Không (tham khảo / ngoại vi)';
     if (v === 'LGA1851') return 'LGA 1851';
     if (v === 'ARM_SOC') return 'ARM SoC tích hợp';
     if (v === 'SOC_INTEGRATED') return 'SoC tích hợp (Mobile / Mac)';
@@ -107,6 +119,10 @@ window.Utils = (() => {
     if (v === 'SATA') return 'SATA III';
     if (v === 'MATX') return 'mATX';
     if (v === 'ITX') return 'Mini-ITX';
+    if (v === 'AIR') return 'Tản nhiệt khí';
+    if (v === 'AIO_LIQUID') return 'Tản nhiệt nước AIO';
+    if (v === 'ATX3_1') return 'ATX 3.1 / PCIe 5.1';
+    if (v === 'ATX3_0') return 'ATX 3.0 / PCIe 5.0';
     return v.replaceAll('_', ' ');
   };
 

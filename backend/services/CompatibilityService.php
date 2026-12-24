@@ -244,10 +244,15 @@ class CompatibilityService
                         (SELECT pi.image_url FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY pi.is_primary DESC, pi.sort_order ASC LIMIT 1) AS image_url
                  FROM products p
                  INNER JOIN categories c ON c.category_id = p.category_id
-                 WHERE c.code = ? AND p.status = 'active' AND p.stock > 0
+                 WHERE (c.code = ? OR c.parent_id IN (SELECT cp_id FROM (SELECT category_id AS cp_id FROM categories WHERE code = ?) AS cp_sub))
+                   AND p.status = 'active' AND p.stock > 0
+                   AND NOT EXISTS (
+                       SELECT 1 FROM product_specs ex
+                       WHERE ex.product_id = p.product_id AND ex.spec_key = 'BUILD_ELIGIBLE' AND ex.spec_value = 'NO'
+                   )
                  ORDER BY eff_price ASC"
             );
-            $stmt->execute([$code]);
+            $stmt->execute([$code, $code]);
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
             if (empty($rows)) {
                 return [];
@@ -272,9 +277,6 @@ class CompatibilityService
 
         $desktopSockets = ['AM5', 'LGA1851', 'LGA1700', 'AM4'];
         $cpus = array_values(array_filter($loadByCat('CPU'), static function ($x) use ($desktopSockets) {
-            if (($x['specs']['BUILD_ELIGIBLE'][0] ?? 'YES') === 'NO') {
-                return false;
-            }
             $socket = $x['specs']['SOCKET'][0] ?? '';
             return in_array($socket, $desktopSockets, true);
         }));
@@ -298,11 +300,35 @@ class CompatibilityService
             ];
         }
 
+        $vgaFitsCase = static function (?array $vga, array $pcCase): bool {
+            if ($vga === null) {
+                return true;
+            }
+            $vgaLen = (int)($vga['specs']['LENGTH_MM'][0] ?? 0);
+            if ($vgaLen <= 0) {
+                return true;
+            }
+            $maxLen = (int)($pcCase['specs']['MAX_GPU_LENGTH_MM'][0] ?? 999);
+            return $maxLen >= $vgaLen;
+        };
+
+        $coolerFitsCase = static function (array $cooler, array $pcCase): bool {
+            $cType = $cooler['specs']['COOLER_TYPE'][0] ?? 'AIR';
+            if ($cType === 'AIO_LIQUID' || !empty($cooler['specs']['RADIATOR_MM'][0])) {
+                $radMm = (int)($cooler['specs']['RADIATOR_MM'][0] ?? 240);
+                $maxRad = (int)($pcCase['specs']['MAX_RADIATOR_MM'][0] ?? 360);
+                return $maxRad >= $radMm;
+            }
+            $hMm = (int)($cooler['specs']['HEIGHT_MM'][0] ?? 155);
+            $maxH = (int)($pcCase['specs']['MAX_COOLER_HEIGHT_MM'][0] ?? 170);
+            return $maxH >= $hMm;
+        };
+
         // Xác định chế độ Full 8 món vs Partial Stock (khi một số nhóm phụ chưa nhập kho)
         $hasAllSupportCats = !empty($rams) && !empty($vgas) && !empty($ssds) && !empty($psus) && !empty($cases) && !empty($coolers);
 
         $evaluateBuilds = static function (bool $strictBalance, float $platformBudgetCapRatio) use (
-            $cpus, $mbs, $rams, $vgas, $ssds, $psus, $cases, $coolers, $budgetVnd, $hasAllSupportCats
+            $cpus, $mbs, $rams, $vgas, $ssds, $psus, $cases, $coolers, $budgetVnd, $hasAllSupportCats, $vgaFitsCase, $coolerFitsCase
         ): ?array {
             $bestBuild = null;
             $bestScore = -1e12;
@@ -311,6 +337,7 @@ class CompatibilityService
                 $socket = $cpu['specs']['SOCKET'][0] ?? '';
                 $cpuRam = $cpu['specs']['RAM_TYPE'][0] ?? '';
                 $cpuRecPsu = (int)($cpu['specs']['RECOMMENDED_PSU'][0] ?? 500);
+                $cpuTdp = (int)($cpu['specs']['TDP'][0] ?? 65);
                 $hasIgpu = ($cpu['specs']['IGPU'][0] ?? 'YES') !== 'NO';
                 $cpuPrice = $cpu['eff_price'];
 
@@ -349,7 +376,10 @@ class CompatibilityService
                         ? array_values(array_filter($ssds, static fn($x) => empty($ifaces) || !empty(array_intersect($x['specs']['STORAGE_INTERFACE'] ?? [], $ifaces))))
                         : [];
                     $compatCoolers = !empty($coolers)
-                        ? array_values(array_filter($coolers, static fn($x) => in_array($socket, $x['specs']['SUPPORTED_SOCKET'] ?? [], true)))
+                        ? array_values(array_filter($coolers, static fn($x) =>
+                            in_array($socket, $x['specs']['SUPPORTED_SOCKET'] ?? [], true)
+                            && (int)($x['specs']['MAX_TDP'][0] ?? 999) >= $cpuTdp
+                        ))
                         : [];
 
                     if ($hasAllSupportCats && (empty($compatRams) || empty($compatCases) || empty($compatSsds) || empty($compatCoolers))) {
@@ -384,22 +414,16 @@ class CompatibilityService
                         $missingSlots[] = 'Ổ cứng SSD NVMe M.2';
                     }
 
-                    if (!empty($cases)) {
-                        if (empty($compatCases)) {
-                            continue;
-                        }
-                        $baseParts['Vỏ Case'] = $compatCases[0];
-                    } else {
+                    if (empty($cases)) {
                         $missingSlots[] = 'Vỏ Case (' . ($mb['specs']['FORM_FACTOR'][0] ?? 'ATX') . ')';
+                    } elseif (empty($compatCases)) {
+                        continue;
                     }
 
-                    if (!empty($coolers)) {
-                        if (empty($compatCoolers)) {
-                            continue;
-                        }
-                        $baseParts['Tản nhiệt'] = $compatCoolers[0];
-                    } else {
+                    if (empty($coolers)) {
                         $missingSlots[] = 'Tản nhiệt CPU (hỗ trợ ' . ($socket === 'LGA1851' ? 'LGA 1851' : $socket) . ')';
+                    } elseif (empty($compatCoolers)) {
+                        continue;
                     }
 
                     $vgaCandidates = !empty($vgas) ? $vgas : [null];
@@ -423,6 +447,46 @@ class CompatibilityService
                             $minPsu = max($minPsu, (int)($vga['specs']['MIN_PSU'][0] ?? 500));
                         }
 
+                        // Chọn Vỏ Case vừa Mainboard & vừa chiều dài VGA
+                        $vgaCompatCases = !empty($cases)
+                            ? array_values(array_filter($compatCases, static fn($cs) => $vgaFitsCase($vga, $cs)))
+                            : [];
+                        if (!empty($cases) && empty($vgaCompatCases)) {
+                            continue;
+                        }
+
+                        // Tìm cặp (Case, Cooler) rẻ nhất tương thích vật lý với nhau
+                        if (!empty($cases) && !empty($coolers)) {
+                            $pickedCase = null;
+                            $pickedCooler = null;
+                            $bestPairPrice = PHP_INT_MAX;
+                            foreach ($vgaCompatCases as $cs) {
+                                foreach ($compatCoolers as $cc) {
+                                    if ($coolerFitsCase($cc, $cs)) {
+                                        $pairCost = $cs['eff_price'] + $cc['eff_price'];
+                                        if ($pairCost < $bestPairPrice) {
+                                            $bestPairPrice = $pairCost;
+                                            $pickedCase = $cs;
+                                            $pickedCooler = $cc;
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                            if (!$pickedCase || !$pickedCooler) {
+                                continue;
+                            }
+                            $parts['Vỏ Case'] = $pickedCase;
+                            $parts['Tản nhiệt'] = $pickedCooler;
+                        } else {
+                            if (!empty($cases)) {
+                                $parts['Vỏ Case'] = $vgaCompatCases[0];
+                            }
+                            if (!empty($coolers)) {
+                                $parts['Tản nhiệt'] = $compatCoolers[0];
+                            }
+                        }
+
                         if (!empty($psus)) {
                             $compatPsus = array_values(array_filter($psus, static fn($x) => (int)($x['specs']['WATTAGE'][0] ?? 0) >= $minPsu));
                             if (empty($compatPsus)) {
@@ -436,7 +500,7 @@ class CompatibilityService
                             continue;
                         }
 
-                        // Nếu đủ linh kiện, nâng cấp RAM/Cooler/Case khi còn dư ngân sách
+                        // Nếu đủ 8 linh kiện, nâng cấp hợp lý RAM / SSD / Tản nhiệt / Case theo phần ngân sách còn dư
                         if (!$isPartial) {
                             foreach (array_reverse($compatRams) as $rr) {
                                 if ($sum - $parts['RAM']['eff_price'] + $rr['eff_price'] <= $budgetVnd) {
@@ -445,15 +509,28 @@ class CompatibilityService
                                     break;
                                 }
                             }
+                            foreach (array_reverse($compatSsds) as $ss) {
+                                if (in_array('NVME_M2', $ss['specs']['STORAGE_INTERFACE'] ?? [], true)
+                                    && $ss['eff_price'] <= (int)round($budgetVnd * 0.14)
+                                    && $sum - $parts['Ổ cứng']['eff_price'] + $ss['eff_price'] <= $budgetVnd) {
+                                    $sum = $sum - $parts['Ổ cứng']['eff_price'] + $ss['eff_price'];
+                                    $parts['Ổ cứng'] = $ss;
+                                    break;
+                                }
+                            }
                             foreach (array_reverse($compatCoolers) as $cc) {
-                                if ($sum - $parts['Tản nhiệt']['eff_price'] + $cc['eff_price'] <= $budgetVnd) {
+                                if ($coolerFitsCase($cc, $parts['Vỏ Case'])
+                                    && $cc['eff_price'] <= (int)round($budgetVnd * 0.12)
+                                    && $sum - $parts['Tản nhiệt']['eff_price'] + $cc['eff_price'] <= $budgetVnd) {
                                     $sum = $sum - $parts['Tản nhiệt']['eff_price'] + $cc['eff_price'];
                                     $parts['Tản nhiệt'] = $cc;
                                     break;
                                 }
                             }
-                            foreach (array_reverse($compatCases) as $cs) {
-                                if ($sum - $parts['Vỏ Case']['eff_price'] + $cs['eff_price'] <= $budgetVnd) {
+                            foreach (array_reverse($vgaCompatCases) as $cs) {
+                                if ($coolerFitsCase($parts['Tản nhiệt'], $cs)
+                                    && $cs['eff_price'] <= (int)round($budgetVnd * 0.10)
+                                    && $sum - $parts['Vỏ Case']['eff_price'] + $cs['eff_price'] <= $budgetVnd) {
                                     $sum = $sum - $parts['Vỏ Case']['eff_price'] + $cs['eff_price'];
                                     $parts['Vỏ Case'] = $cs;
                                     break;
@@ -461,27 +538,31 @@ class CompatibilityService
                             }
                         }
 
-                        // Chấm điểm hiệu năng & độ cân đối CPU <-> Mainboard
+                        // Chấm điểm hiệu năng & độ cân đối CPU <-> Mainboard <-> VGA
                         $ratioPenalty = abs($cpuPrice - $mbPrice) * 0.35;
-                        $vgaScore = $vga ? ($vga['eff_price'] * 1.4) : 0;
+                        $vgaScore = $vga ? ($vga['eff_price'] * 1.45) : 0;
                         $iGpuBonus = ($vga === null && $hasIgpu) ? 1500000 : 0;
-                        $score = $vgaScore + ($cpuPrice * 1.25) + ($mbPrice * 0.65) + ($sum * 0.4) + $iGpuBonus - $ratioPenalty;
+                        $score = $vgaScore + ($cpuPrice * 1.2) + ($mbPrice * 0.65) + ($sum * 0.4) + $iGpuBonus - $ratioPenalty;
 
                         if ($score > $bestScore) {
                             $bestScore = $score;
                             $bestBuild = [
-                                'total'         => $sum,
-                                'parts'         => $parts,
-                                'socket'        => $socket,
-                                'chipset'       => $mbChipset,
-                                'ram_type'      => $ramType ?: 'DDR5',
-                                'form_factor'   => $mb['specs']['FORM_FACTOR'][0] ?? 'ATX',
-                                'min_psu'       => $minPsu,
-                                'psu_wattage'   => isset($parts['Nguồn (PSU)']) ? (int)($parts['Nguồn (PSU)']['specs']['WATTAGE'][0] ?? $minPsu) : 0,
-                                'has_igpu'      => $hasIgpu,
-                                'has_vga'       => $vga !== null,
-                                'partial_stock' => $isPartial,
-                                'missing_slots' => $missingSlots,
+                                'total'          => $sum,
+                                'parts'          => $parts,
+                                'socket'         => $socket,
+                                'chipset'        => $mbChipset,
+                                'ram_type'       => $ramType ?: 'DDR5',
+                                'form_factor'    => $mb['specs']['FORM_FACTOR'][0] ?? 'ATX',
+                                'min_psu'        => $minPsu,
+                                'psu_wattage'    => isset($parts['Nguồn (PSU)']) ? (int)($parts['Nguồn (PSU)']['specs']['WATTAGE'][0] ?? $minPsu) : 0,
+                                'cpu_tdp'        => $cpuTdp,
+                                'cooler_max_tdp' => isset($parts['Tản nhiệt']) ? (int)($parts['Tản nhiệt']['specs']['MAX_TDP'][0] ?? 0) : 0,
+                                'vga_length_mm'  => $vga ? (int)($vga['specs']['LENGTH_MM'][0] ?? 0) : 0,
+                                'case_max_gpu'   => isset($parts['Vỏ Case']) ? (int)($parts['Vỏ Case']['specs']['MAX_GPU_LENGTH_MM'][0] ?? 0) : 0,
+                                'has_igpu'       => $hasIgpu,
+                                'has_vga'        => $vga !== null,
+                                'partial_stock'  => $isPartial,
+                                'missing_slots'  => $missingSlots,
                             ];
                         }
                     }
@@ -506,7 +587,7 @@ class CompatibilityService
             return [
                 'found'   => false,
                 'budget'  => $budgetVnd,
-                'message' => 'Ngân sách hiện tại chưa đủ cho cấu hình tương thích còn hàng ở nền tảng đã chọn. Gợi ý nâng ngân sách (VD: 15.000.000₫ – 55.000.000₫) hoặc chọn "Tự động chọn tốt nhất".',
+                'message' => 'Ngân sách hiện tại chưa đủ cho cấu hình tương thích còn hàng ở nền tảng đã chọn. Gợi ý nâng ngân sách (VD: 20.000.000₫ – 60.000.000₫) hoặc chọn "Tự động chọn tốt nhất".',
             ];
         }
 
@@ -538,7 +619,14 @@ class CompatibilityService
             $checks[] = "Công suất nguồn (PSU) khuyến nghị tối thiểu: {$bestBuild['min_psu']}W";
         }
         if (!$bestBuild['partial_stock']) {
-            $checks[] = 'Vỏ Case lắp vừa form factor Mainboard & Tản nhiệt hỗ trợ đúng Socket';
+            $gpuNote = ($bestBuild['vga_length_mm'] > 0 && $bestBuild['case_max_gpu'] > 0)
+                ? " & VGA {$bestBuild['vga_length_mm']}mm ≤ {$bestBuild['case_max_gpu']}mm"
+                : '';
+            $tdpNote = ($bestBuild['cooler_max_tdp'] > 0)
+                ? " (tải TDP {$bestBuild['cooler_max_tdp']}W ≥ CPU {$bestBuild['cpu_tdp']}W)"
+                : '';
+            $checks[] = "Vỏ Case vừa chuẩn {$bestBuild['form_factor']}{$gpuNote}";
+            $checks[] = "Tản nhiệt khớp socket {$displaySocket}{$tdpNote}";
         }
 
         $warnings = [];

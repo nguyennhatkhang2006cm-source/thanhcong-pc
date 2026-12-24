@@ -68,6 +68,10 @@ if (!$hasRoles || $force) {
     $execSqlFile($pdo, __DIR__ . '/seed_cpu_mainboard_2026.sql');
     $pdo->prepare("INSERT IGNORE INTO system_migrations (migration_key) VALUES (?)")
         ->execute(['2026_12_24_seed_cpu_mainboard_2026_v4']);
+    echo "[migrate] Đang nạp bộ sản phẩm 8 danh mục còn lại từ database/seed_remaining_8_categories_2026.sql...\n";
+    $execSqlFile($pdo, __DIR__ . '/seed_remaining_8_categories_2026.sql');
+    $pdo->prepare("INSERT IGNORE INTO system_migrations (migration_key) VALUES (?)")
+        ->execute(['2026_12_24_seed_8_categories_2026_v5']);
 } else {
     // -----------------------------------------------------------------
     // 1. Nâng cấp schema tương thích ngược (VAT invoice, transfer_content, Chat, SystemMigrations)
@@ -120,6 +124,10 @@ if (!$hasRoles || $force) {
         "SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'categories'"
     );
     $existingCatCols = array_flip(array_map('strtolower', $catColsStmt->fetchAll(PDO::FETCH_COLUMN)));
+    if (!isset($existingCatCols['parent_id'])) {
+        echo "[migrate] Thêm cột parent_id vào bảng categories...\n";
+        $pdo->exec("ALTER TABLE categories ADD COLUMN parent_id INT UNSIGNED NULL AFTER category_id, ADD INDEX idx_categories_parent (parent_id)");
+    }
     if (!isset($existingCatCols['image_data'])) {
         echo "[migrate] Thêm cột image_data vào bảng categories...\n";
         $pdo->exec("ALTER TABLE categories ADD COLUMN image_data LONGBLOB NULL AFTER image_url");
@@ -266,6 +274,18 @@ if (!$hasRoles || $force) {
         $execSqlFile($pdo, __DIR__ . '/seed_cpu_mainboard_2026.sql');
         $pdo->prepare("INSERT INTO system_migrations (migration_key) VALUES (?)")->execute([$v4Key]);
         echo "[migrate] Đã nạp xong bộ sản phẩm CPU & Mainboard 2026.\n";
+    }
+
+    // -----------------------------------------------------------------
+    // 5. Nạp 80 sản phẩm cho 8 danh mục còn lại (v5)
+    // -----------------------------------------------------------------
+    $v5Key = '2026_12_24_seed_8_categories_2026_v5';
+    $chkMig->execute([$v5Key]);
+    if (!$chkMig->fetchColumn()) {
+        echo "[migrate] Đang nạp 80 sản phẩm chuẩn hóa cho 8 danh mục còn lại (an toàn không trùng lặp)...\n";
+        $execSqlFile($pdo, __DIR__ . '/seed_remaining_8_categories_2026.sql');
+        $pdo->prepare("INSERT INTO system_migrations (migration_key) VALUES (?)")->execute([$v5Key]);
+        echo "[migrate] Đã nạp xong bộ sản phẩm cho đủ 10 danh mục.\n";
     }
 }
 

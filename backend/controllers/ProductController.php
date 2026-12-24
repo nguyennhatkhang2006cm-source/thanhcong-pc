@@ -44,8 +44,12 @@ class ProductController
     {
         $pdo = Database::getConnection();
         $stmt = $pdo->query(
-            "SELECT c.category_id, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url, c.sort_order, c.is_active, c.created_at,
-                    (SELECT COUNT(*) FROM products p WHERE p.category_id = c.category_id AND p.status = 'active') AS product_count
+            "SELECT c.category_id, c.parent_id, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url, c.sort_order, c.is_active, c.created_at,
+                    (SELECT COUNT(*)
+                     FROM products p
+                     INNER JOIN categories pc ON pc.category_id = p.category_id
+                     WHERE (pc.category_id = c.category_id OR pc.parent_id = c.category_id)
+                       AND p.status = 'active') AS product_count
              FROM categories c
              WHERE c.is_active = 1
              ORDER BY c.sort_order ASC, c.category_id ASC"
@@ -57,9 +61,13 @@ class ProductController
     {
         $pdo = Database::getConnection();
         $cats = $pdo->query(
-            "SELECT c.category_id, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url, c.sort_order, c.is_active, c.created_at,
-                    (SELECT COUNT(*) FROM products p WHERE p.category_id = c.category_id AND p.status = 'active') AS product_count
-             FROM categories c WHERE c.is_active = 1 ORDER BY c.sort_order ASC"
+            "SELECT c.category_id, c.parent_id, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url, c.sort_order, c.is_active, c.created_at,
+                    (SELECT COUNT(*)
+                     FROM products p
+                     INNER JOIN categories pc ON pc.category_id = p.category_id
+                     WHERE (pc.category_id = c.category_id OR pc.parent_id = c.category_id)
+                       AND p.status = 'active') AS product_count
+             FROM categories c WHERE c.is_active = 1 ORDER BY c.sort_order ASC, c.category_id ASC"
         )->fetchAll(PDO::FETCH_ASSOC);
 
         // Ưu tiên danh sách "Gợi ý nổi bật" do Admin cấu hình; nếu chưa cấu hình thì fallback theo is_featured = 1
@@ -164,10 +172,14 @@ class ProductController
         $category = trim((string)($_GET['category'] ?? ''));
         if ($category !== '') {
             if (ctype_digit($category)) {
-                $where[] = "p.category_id = ?";
-                $params[] = (int)$category;
+                $catId = (int)$category;
+                $where[] = "(c.category_id = ? OR c.parent_id = ?)";
+                $params[] = $catId;
+                $params[] = $catId;
             } else {
-                $where[] = "(c.slug = ? OR UPPER(c.code) = UPPER(?))";
+                $where[] = "(c.slug = ? OR UPPER(c.code) = UPPER(?) OR c.parent_id IN (SELECT cp_id FROM (SELECT category_id AS cp_id FROM categories WHERE slug = ? OR UPPER(code) = UPPER(?)) AS cp_sub))";
+                $params[] = $category;
+                $params[] = $category;
                 $params[] = $category;
                 $params[] = $category;
             }
@@ -230,7 +242,7 @@ class ProductController
             $spStmt = $pdo->prepare(
                 "SELECT product_id, spec_key, spec_value FROM product_specs
                  WHERE product_id IN ({$ph})
-                   AND spec_key IN ('SOCKET','CHIPSET','RAM_TYPE','FORM_FACTOR','MIN_PSU','WATTAGE','TDP','IGPU','STORAGE_INTERFACE','VRAM','CAPACITY_GB','REFRESH_RATE')"
+                   AND spec_key IN ('SOCKET','CHIPSET','RAM_TYPE','FORM_FACTOR','MIN_PSU','WATTAGE','TDP','IGPU','STORAGE_INTERFACE','VRAM','VRAM_GB','CAPACITY_GB','SPEED_MHZ','REFRESH_RATE','COOLER_TYPE','PCIE_GEN')"
             );
             $spStmt->execute($ids);
             $specMap = [];
