@@ -388,14 +388,16 @@ class AdminController
     {
         Auth::requireAdmin();
         $pdo = Database::getConnection();
+        $hasParent = Database::hasColumn('categories', 'parent_id');
+        $parentExpr = $hasParent ? 'c.parent_id' : 'NULL AS parent_id';
+        $countSql = $hasParent
+            ? "(SELECT COUNT(*) FROM products p INNER JOIN categories pc ON pc.category_id = p.category_id WHERE (pc.category_id = c.category_id OR pc.parent_id = c.category_id))"
+            : "(SELECT COUNT(*) FROM products p WHERE p.category_id = c.category_id)";
         $rows = $pdo->query(
-            "SELECT c.category_id, c.parent_id, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url,
+            "SELECT c.category_id, {$parentExpr}, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url,
                     (c.image_data IS NOT NULL) AS has_uploaded_image,
                     c.sort_order, c.is_active, c.created_at,
-                    (SELECT COUNT(*)
-                     FROM products p
-                     INNER JOIN categories pc ON pc.category_id = p.category_id
-                     WHERE (pc.category_id = c.category_id OR pc.parent_id = c.category_id)) AS product_count
+                    {$countSql} AS product_count
              FROM categories c ORDER BY c.sort_order ASC, c.category_id ASC"
         )->fetchAll(PDO::FETCH_ASSOC);
         Response::ok($rows);
@@ -424,18 +426,34 @@ class AdminController
         }
         $slug = Security::slugify($name);
         $pdo = Database::getConnection();
+        $hasParent = Database::hasColumn('categories', 'parent_id');
         try {
             if ($id > 0) {
                 if ($hasImageUrl) {
-                    $pdo->prepare("UPDATE categories SET parent_id = ?, name = ?, slug = ?, code = ?, description = ?, image_url = ?, sort_order = ?, is_active = ? WHERE category_id = ?")
-                        ->execute([$parentId, $name, $slug, $code, $desc, $imageUrl !== '' ? $imageUrl : null, $sortOrder, $isActive, $id]);
+                    if ($hasParent) {
+                        $pdo->prepare("UPDATE categories SET parent_id = ?, name = ?, slug = ?, code = ?, description = ?, image_url = ?, sort_order = ?, is_active = ? WHERE category_id = ?")
+                            ->execute([$parentId, $name, $slug, $code, $desc, $imageUrl !== '' ? $imageUrl : null, $sortOrder, $isActive, $id]);
+                    } else {
+                        $pdo->prepare("UPDATE categories SET name = ?, slug = ?, code = ?, description = ?, image_url = ?, sort_order = ?, is_active = ? WHERE category_id = ?")
+                            ->execute([$name, $slug, $code, $desc, $imageUrl !== '' ? $imageUrl : null, $sortOrder, $isActive, $id]);
+                    }
                 } else {
-                    $pdo->prepare("UPDATE categories SET parent_id = ?, name = ?, slug = ?, code = ?, description = ?, sort_order = ?, is_active = ? WHERE category_id = ?")
-                        ->execute([$parentId, $name, $slug, $code, $desc, $sortOrder, $isActive, $id]);
+                    if ($hasParent) {
+                        $pdo->prepare("UPDATE categories SET parent_id = ?, name = ?, slug = ?, code = ?, description = ?, sort_order = ?, is_active = ? WHERE category_id = ?")
+                            ->execute([$parentId, $name, $slug, $code, $desc, $sortOrder, $isActive, $id]);
+                    } else {
+                        $pdo->prepare("UPDATE categories SET name = ?, slug = ?, code = ?, description = ?, sort_order = ?, is_active = ? WHERE category_id = ?")
+                            ->execute([$name, $slug, $code, $desc, $sortOrder, $isActive, $id]);
+                    }
                 }
             } else {
-                $pdo->prepare("INSERT INTO categories (parent_id, name, slug, code, description, image_url, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-                    ->execute([$parentId, $name, $slug, $code, $desc, ($imageUrl !== null && $imageUrl !== '') ? $imageUrl : null, $sortOrder, $isActive]);
+                if ($hasParent) {
+                    $pdo->prepare("INSERT INTO categories (parent_id, name, slug, code, description, image_url, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+                        ->execute([$parentId, $name, $slug, $code, $desc, ($imageUrl !== null && $imageUrl !== '') ? $imageUrl : null, $sortOrder, $isActive]);
+                } else {
+                    $pdo->prepare("INSERT INTO categories (name, slug, code, description, image_url, sort_order, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)")
+                        ->execute([$name, $slug, $code, $desc, ($imageUrl !== null && $imageUrl !== '') ? $imageUrl : null, $sortOrder, $isActive]);
+                }
                 $id = (int)$pdo->lastInsertId();
             }
             Response::ok(['category_id' => $id], 'Lưu danh mục thành công.');

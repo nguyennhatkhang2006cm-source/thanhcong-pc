@@ -55,8 +55,10 @@ $isDebug = !empty($GLOBALS['APP_CONFIG']['debug']);
 error_reporting($isDebug ? E_ALL : E_ERROR | E_PARSE);
 ini_set('display_errors', $isDebug ? '1' : '0');
 
-// Khởi động Session an toàn cho HTTPS & reverse proxy (chỉ khi chạy qua web SAPI)
-if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
+// Khởi động Session an toàn cho HTTPS & reverse proxy (chỉ khi chạy qua web SAPI và không phải endpoint health check)
+$rawReqPath = (string)(parse_url((string)($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH) ?: '');
+$isHealthCheck = ($rawReqPath === '/health' || $rawReqPath === '/api/health' || str_ends_with($rawReqPath, '/health'));
+if (PHP_SAPI !== 'cli' && !$isHealthCheck && session_status() === PHP_SESSION_NONE) {
     $isHttps = \App\Core\Security::isHttpsRequest();
     $cookiePath = \App\Core\Security::cookiePath();
     $cookieDomain = (string)($GLOBALS['APP_CONFIG']['session_domain'] ?? '');

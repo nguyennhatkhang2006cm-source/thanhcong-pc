@@ -71,6 +71,27 @@ class Database
         return self::$instance;
     }
 
+    private static array $columnCache = [];
+
+    public static function hasColumn(string $table, string $column): bool
+    {
+        $key = strtolower($table . '.' . $column);
+        if (array_key_exists($key, self::$columnCache)) {
+            return self::$columnCache[$key];
+        }
+        try {
+            $pdo = self::getConnection();
+            $stmt = $pdo->prepare(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? LIMIT 1"
+            );
+            $stmt->execute([$table, $column]);
+            self::$columnCache[$key] = (bool)$stmt->fetchColumn();
+        } catch (\Throwable $e) {
+            self::$columnCache[$key] = false;
+        }
+        return self::$columnCache[$key];
+    }
+
     public static function safeDiagnostics(): array
     {
         $cfg = $GLOBALS['APP_CONFIG']['db'] ?? [];

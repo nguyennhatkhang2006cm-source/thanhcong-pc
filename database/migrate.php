@@ -126,7 +126,14 @@ if (!$hasRoles || $force) {
     $existingCatCols = array_flip(array_map('strtolower', $catColsStmt->fetchAll(PDO::FETCH_COLUMN)));
     if (!isset($existingCatCols['parent_id'])) {
         echo "[migrate] Thêm cột parent_id vào bảng categories...\n";
-        $pdo->exec("ALTER TABLE categories ADD COLUMN parent_id INT UNSIGNED NULL AFTER category_id, ADD INDEX idx_categories_parent (parent_id)");
+        $pdo->exec("ALTER TABLE categories ADD COLUMN parent_id INT UNSIGNED NULL AFTER category_id");
+    }
+    $idxParentExists = $pdo->query(
+        "SELECT 1 FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'categories' AND index_name = 'idx_categories_parent' LIMIT 1"
+    )->fetchColumn();
+    if (!$idxParentExists) {
+        echo "[migrate] Tạo index idx_categories_parent cho bảng categories...\n";
+        $pdo->exec("CREATE INDEX idx_categories_parent ON categories (parent_id)");
     }
     if (!isset($existingCatCols['image_data'])) {
         echo "[migrate] Thêm cột image_data vào bảng categories...\n";

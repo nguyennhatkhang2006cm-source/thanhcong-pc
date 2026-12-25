@@ -43,13 +43,14 @@ class ProductController
     public static function categories(): void
     {
         $pdo = Database::getConnection();
+        $hasParent = Database::hasColumn('categories', 'parent_id');
+        $parentExpr = $hasParent ? 'c.parent_id' : 'NULL AS parent_id';
+        $countSql = $hasParent
+            ? "(SELECT COUNT(*) FROM products p INNER JOIN categories pc ON pc.category_id = p.category_id WHERE (pc.category_id = c.category_id OR pc.parent_id = c.category_id) AND p.status = 'active')"
+            : "(SELECT COUNT(*) FROM products p WHERE p.category_id = c.category_id AND p.status = 'active')";
         $stmt = $pdo->query(
-            "SELECT c.category_id, c.parent_id, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url, c.sort_order, c.is_active, c.created_at,
-                    (SELECT COUNT(*)
-                     FROM products p
-                     INNER JOIN categories pc ON pc.category_id = p.category_id
-                     WHERE (pc.category_id = c.category_id OR pc.parent_id = c.category_id)
-                       AND p.status = 'active') AS product_count
+            "SELECT c.category_id, {$parentExpr}, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url, c.sort_order, c.is_active, c.created_at,
+                    {$countSql} AS product_count
              FROM categories c
              WHERE c.is_active = 1
              ORDER BY c.sort_order ASC, c.category_id ASC"
@@ -60,13 +61,14 @@ class ProductController
     public static function home(): void
     {
         $pdo = Database::getConnection();
+        $hasParent = Database::hasColumn('categories', 'parent_id');
+        $parentExpr = $hasParent ? 'c.parent_id' : 'NULL AS parent_id';
+        $countSql = $hasParent
+            ? "(SELECT COUNT(*) FROM products p INNER JOIN categories pc ON pc.category_id = p.category_id WHERE (pc.category_id = c.category_id OR pc.parent_id = c.category_id) AND p.status = 'active')"
+            : "(SELECT COUNT(*) FROM products p WHERE p.category_id = c.category_id AND p.status = 'active')";
         $cats = $pdo->query(
-            "SELECT c.category_id, c.parent_id, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url, c.sort_order, c.is_active, c.created_at,
-                    (SELECT COUNT(*)
-                     FROM products p
-                     INNER JOIN categories pc ON pc.category_id = p.category_id
-                     WHERE (pc.category_id = c.category_id OR pc.parent_id = c.category_id)
-                       AND p.status = 'active') AS product_count
+            "SELECT c.category_id, {$parentExpr}, c.name, c.slug, c.code, c.description, c.icon_key, c.image_url, c.sort_order, c.is_active, c.created_at,
+                    {$countSql} AS product_count
              FROM categories c WHERE c.is_active = 1 ORDER BY c.sort_order ASC, c.category_id ASC"
         )->fetchAll(PDO::FETCH_ASSOC);
 
@@ -171,17 +173,29 @@ class ProductController
 
         $category = trim((string)($_GET['category'] ?? ''));
         if ($category !== '') {
+            $hasCatParent = Database::hasColumn('categories', 'parent_id');
             if (ctype_digit($category)) {
                 $catId = (int)$category;
-                $where[] = "(c.category_id = ? OR c.parent_id = ?)";
-                $params[] = $catId;
-                $params[] = $catId;
+                if ($hasCatParent) {
+                    $where[] = "(c.category_id = ? OR c.parent_id = ?)";
+                    $params[] = $catId;
+                    $params[] = $catId;
+                } else {
+                    $where[] = "p.category_id = ?";
+                    $params[] = $catId;
+                }
             } else {
-                $where[] = "(c.slug = ? OR UPPER(c.code) = UPPER(?) OR c.parent_id IN (SELECT cp_id FROM (SELECT category_id AS cp_id FROM categories WHERE slug = ? OR UPPER(code) = UPPER(?)) AS cp_sub))";
-                $params[] = $category;
-                $params[] = $category;
-                $params[] = $category;
-                $params[] = $category;
+                if ($hasCatParent) {
+                    $where[] = "(c.slug = ? OR UPPER(c.code) = UPPER(?) OR c.parent_id IN (SELECT cp_id FROM (SELECT category_id AS cp_id FROM categories WHERE slug = ? OR UPPER(code) = UPPER(?)) AS cp_sub))";
+                    $params[] = $category;
+                    $params[] = $category;
+                    $params[] = $category;
+                    $params[] = $category;
+                } else {
+                    $where[] = "(c.slug = ? OR UPPER(c.code) = UPPER(?))";
+                    $params[] = $category;
+                    $params[] = $category;
+                }
             }
         }
 

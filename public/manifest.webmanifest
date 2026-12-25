@@ -1,0 +1,19 @@
+{
+  "name": "Thành Công PC — Linh kiện máy tính chính hãng",
+  "short_name": "Thành Công PC",
+  "description": "Website thương mại điện tử linh kiện PC & gợi ý tương thích tự động — Công ty TNHH MTV TM DV Tin học Thành Công",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0A111F",
+  "theme_color": "#0062E3",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230062E3'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='800' font-size='224'%3ETC%3C/text%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

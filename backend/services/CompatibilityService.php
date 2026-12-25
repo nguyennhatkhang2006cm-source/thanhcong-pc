@@ -237,14 +237,18 @@ class CompatibilityService
             $platform = 'ANY';
         }
 
-        $loadByCat = static function (string $code) use ($pdo): array {
+        $hasCatParent = Database::hasColumn('categories', 'parent_id');
+        $loadByCat = static function (string $code) use ($pdo, $hasCatParent): array {
+            $catCond = $hasCatParent
+                ? "(c.code = ? OR c.parent_id IN (SELECT cp_id FROM (SELECT category_id AS cp_id FROM categories WHERE code = ?) AS cp_sub))"
+                : "c.code = ?";
             $stmt = $pdo->prepare(
                 "SELECT p.product_id, p.sku, p.name, p.slug, p.brand, p.price, p.sale_price, p.stock,
                         COALESCE(p.sale_price, p.price) AS eff_price,
                         (SELECT pi.image_url FROM product_images pi WHERE pi.product_id = p.product_id ORDER BY pi.is_primary DESC, pi.sort_order ASC LIMIT 1) AS image_url
                  FROM products p
                  INNER JOIN categories c ON c.category_id = p.category_id
-                 WHERE (c.code = ? OR c.parent_id IN (SELECT cp_id FROM (SELECT category_id AS cp_id FROM categories WHERE code = ?) AS cp_sub))
+                 WHERE {$catCond}
                    AND p.status = 'active' AND p.stock > 0
                    AND NOT EXISTS (
                        SELECT 1 FROM product_specs ex
@@ -252,7 +256,7 @@ class CompatibilityService
                    )
                  ORDER BY eff_price ASC"
             );
-            $stmt->execute([$code, $code]);
+            $stmt->execute($hasCatParent ? [$code, $code] : [$code]);
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
             if (empty($rows)) {
                 return [];
